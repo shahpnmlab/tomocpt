@@ -1,0 +1,366 @@
+# Pre-training overhaul: TomoTwin-style generalised shape embeddings
+
+Status: proposal for human review (10 Dec 2026). Reviewed code: `v2-dev` at `589db08`
+(SSL v1, SSL v2 / Gate 5, parked Gate 5b, Gate 7/9b discriminative head). Reference:
+`MPI-Dortmund/tomotwin-cryoet@main` (`train_main.py`, `modules/training/*`,
+`modules/networks/SiameseNet3D.py`, `embed_main.py`, `modules/inference/*`).
+
+Nothing here was run: the plan is written on a laptop and every number it asks for is
+measured on the GPU box.
+
+---
+
+## 0. Recommendation in one paragraph
+
+Stop trying to make *label-free instance discrimination* produce species-level features.
+TomoTwin's generality does not come from a clever pretext task. It comes from **metric
+learning with known identities over a broad, simulated species corpus**: subvolumes of the
+same macromolecule are pulled together across instances, poses, tomograms and noise, and
+different macromolecules are pushed apart. tomoCPT already holds almost every ingredient:
+DS-10490 (132 simulated species, about 300 runs, exact points, and largely the same PDB set as
+TomoTwin's training list), the pipeline-v2 tomogram store with levels and FiLM, GPU wedge and
+CTF augmentation, and Gate 7's supervised dense contrastive loss with a memory bank. The
+overhaul turns those into a stand-alone **supervised shape-embedding pre-training mode**.
+SwinUNETR then computes in one fully convolutional pass what TomoTwin gets from a stride-2
+sliding window of 37³ boxes. Generalisation is measured on **held-out species**, which nothing
+in the current code path measures. SSL v2 is frozen as legacy, and label-free learning comes
+back only as an optional, negatives-free adaptation term for unlabelled real tomograms.
+
+---
+
+## 1. What TomoTwin actually does (the parts that matter)
+
+| Aspect | TomoTwin | Where |
+|---|---|---|
+| Unit of embedding | One 37³ subvolume at 10.2 Å/px (about 377 Å box), centred on an object | `embed_main.get_window_size`, `boxsizes.json` (diameters up to 37 px) |
+| Network | 3D CNN (5 conv stages, adaptive pool to 2³, 3-layer MLP head), L2-normalised output, 32-128 dims | `SiameseNet3D.py` |
+| Objective | Metric learning with identities: triplet loss (semi-hard mining), later MultiSimilarity loss + miner; ArcFace/SphereFace as options; cosine distance | `train_main.get_loss_func`, `LossPyML.py`, `optuna_config` |
+| Positives | Two subvolumes of the **same protein** (different instances, poses, tomograms), or a clean PDB-simulated density as the anchor | `filenamematchingtripletprovidernopdb.py`, `filenametripletprovider.py` |
+| Negatives | Subvolumes of **other proteins**, plus "only negative" labels (vesicles, fiducials, background) that never form a positive cluster | `only_negative_labels` in `train_main.py` / `LossPyML` |
+| Data | About 120-150 simulated proteins (TEM-simulator), class-balanced by triplet generation | `pdb_kdt.json`, `boxsizes.json` |
+| Augmentation | rot90 in x-y only (wedge-preserving), voxel dropout, ±2 px shift, Gaussian noise | `get_augmentations` |
+| Validation | Per-anchor classification F1 of cosine similarity (best threshold) | `TorchTrainer.calc_avg_f1` |
+| Inference | Rescale to 10.2 Å, sliding window (stride about 2), embedding per window; then **reference-based** (cosine map to the median embedding of a few picks) or **clustering-based** (UMAP, ROI → cluster centroid as reference); maxima + size filter | `boxer.SlidingWindowBoxer`, `map_main`, `locate_main`, `findmaxima_locator` |
+| Generality | Unseen proteins embed meaningfully because the embedding encodes **3D shape at a fixed physical scale**; no retraining per target | paper's central claim |
+
+Three properties make this work. (a) Positives are defined **by identity, not by instance**.
+(b) Physical size is preserved, because the voxel size is fixed, so size stays discriminative.
+(c) Species are many and balanced, so the space must organise by shape rather than memorise
+a few classes.
+
+---
+
+## 2. The current pre-training path
+
+| Path | Code | Objective | State |
+|---|---|---|---|
+| SSL v1 | `networks/selfSupervisedModel.py` (`_step`, `LossPretrain`, `rot_rand`, `aug_rand`) | SwinUNETR-SSL recipe: 4-way rot90 about Z (CE), NT-Xent on pooled `hidden[4]`, whole-volume L1 inpainting (×10) | Legacy, kept for invariant 1/2 |
+| SSL v2 | `networks/ssl/{views,losses,heads}.py`, `dataManager/ssl_views.py`, `defaultConfigs/ssl_config.py` | Scale-pair views, masked recon of a clean view, global NT-Xent, dense InfoNCE (head detached by default), relative-scale regression | Gate 5 passed on phantoms; **off by default** |
+| SSL v2 fix | branch `v2-feat/gate5b-wip` | Noise decorrelation, VICReg, queue, BN projector | **Parked**: global loss at chance, trained dense loss destroys species kNN |
+| Supervised dense contrastive | `training/discriminative.py`, `pickingModel` (Gate 7/9b) | SupCon at labelled peaks + hard negatives + memory bank; prototype head | Part of **picker** training, not pre-training |
+
+Transfer: `training/helpers._create_model` loads the SSL v2 backbone, decoder and `cond`, and
+copies `dense_head` into the picker's contrastive head (`_init_contrastive_head_from_ssl`).
+The fine-tune then uses differential LR (`swinViT` ×0.01, `encoder*` ×0.1).
+
+---
+
+## 3. Critical evaluation
+
+Ordered by how much each finding explains the lack of a useful pre-trained model.
+
+### 3.1 The objective is the opposite of TomoTwin's principle (fundamental)
+Both SSL versions use **instance discrimination**: the positive is another view of the *same
+crop or location*, and every other crop or anchor in the batch is a negative. In a tomogram
+most other anchors are **other copies of the same few species**, so the loss pushes same-species
+particles apart. That is the exact opposite of "embed according to the similarity of their
+macromolecular contents".
+- Evidence: Gate 5b ablations (`HANDOFF_scale_free.md` §7). *Any* dense loss that trains the
+  network drops species kNN from 0.99 to 0.23-0.40. Only the detached head (the network is
+  not shaped by the loss) keeps 0.99. The handoff calls the cause "unknown". False negatives
+  from instance discrimination in a crowded, few-species field are the most likely cause.
+  The shared-noise shortcut (5b point 1) is a second cause.
+- No amount of decorrelation, VICReg or queue fixes this. Those changes make instance
+  discrimination *harder*. They do not change *what* it learns.
+
+### 3.2 The global target is not an object
+NT-Xent runs on `hidden[4]` pooled over a 64³ crop. A crop is a *bag* of tens of objects,
+membranes and ice, and its pooled vector describes crop texture or density, not a shape.
+TomoTwin's unit is one object-centred box. The collapse found in 5b (cosine 0.9999996 between
+all embeddings, `hidden[4]` almost constant) shows that the network found nothing
+crop-identifying worth encoding once reconstruction could go through the skip connections.
+
+### 3.3 Reconstruction dominates and teaches the wrong invariances
+Masked L1 recon (×10 in v1 and v2 defaults) is solvable from the shallow skip connections
+(`encoder1/2`). It rewards denoising and texture statistics. Even 5b's rebalancing
+(10 → 1) leaves recon as the only loss that does not fight itself. Its features are what the
+detached dense probe was reading.
+
+### 3.4 Pretext tasks with weak links to shape
+- Rotation (v1): ill-posed with a missing wedge (documented in `ssl_config.ROTATION_ILL_POSED`).
+- Relative scale (v2): it learns quickly (MAE 0.04), which suggests it reads sampling texture,
+  and 5b found it *conflicts* with the global head. It does not ask for any
+  species-discriminative feature.
+- Positive pairs at different `s_a, s_b` make features invariant to *sampling*. That is fine
+  only if physical size stays discriminative, but the encoder is unconditioned on `apix`. So
+  "same shape, twice the size" and "same object, sampled twice as coarsely" are hard to tell
+  apart in the encoder. TomoTwin avoids this by fixing the voxel size.
+
+### 3.5 The data has no breadth, and labels that exist are ignored
+SSL trains on the tomograms of the target dataset (CZII: 6 species, 7 tomograms). TomoTwin's
+generality comes from **about 120 species with identities**. The repo already holds DS-10490:
+132 species, exact points, `class_annotated` exhaustive. Its PDB list overlaps TomoTwin's
+training list heavily (1N9G, 5MRC, 6SCJ, 7SFW, 6KLH, 6ZQJ, 4CR2, …). Today it is used only as
+the "final boss" picker benchmark.
+
+### 3.6 Evaluation never measured generality
+- Gate 5 pass criteria ran on tiny phantoms and checked neither "contrastive loss below chance"
+  nor "embeddings vary". Both failures were found only by a human-run CZII pre-training.
+- The CZII acceptance rule (Gate 5: +0.03 macro F-beta with 1-2 tomograms) was **never run**
+  (TODO 4.1 open).
+- No metric anywhere tests **unseen species**, which is the property that defines TomoTwin.
+
+### 3.7 The transfer amplifies a bad encoder
+Fine-tuning from an SSL checkpoint sets `train_continue`, so `swinViT` trains at 1 % of the LR.
+A collapsed `hidden[4]` (3.2) then stays almost frozen in the picker. Pre-training of poor
+quality is worse than no pre-training, and the low-label arms were never measured.
+
+### 3.8 Engineering debt
+- **Two parallel data pipelines.** SSL v2 has its own 128³ `ssl_sources/*.npy` chunk format and
+  CPU numpy view builder (`ssl/views.py`: windowed-sinc resampling, per-item 3D FFTs for noise
+  equalisation). It bypasses the Gate 8 tomogram store, `CropSampler` and GPU augmentation,
+  which picking now uses by default.
+- `SelfSupervisedModel` forks v1/v2 with `is_ssl_v2()` branches. v1 still reads the global
+  `mainConfig` (`LossPretrain`, `CHUNK_SIZE`), against invariant 3.
+- Transfer relies on a `RuntimeError` fallback in `_create_model` to detect an SSL source.
+- The Gate 7 contrastive head (`DenseProjectionHead` on `decoder2`) and the SSL v2 dense head
+  are the same module in two places, with a copy hook between them.
+
+### 3.9 What is worth keeping
+- `ScaleConditionedSwinUNETR` + FiLM, `forward_features` (decoder2 embedding grid).
+- Gate 7 `supcon_loss`, `ContrastiveMemoryBank` (with `max_age`), `sample_anchors`,
+  `sample_hard_negatives`, `PrototypeClassifier` (cosine proxies ≈ ArcFace-style), and
+  `class_available` semantics.
+- Pipeline-v2 prepare_data, levels (`scaling.group_lengths`), tomogram store, `CropSampler`,
+  `gpu_augment` (wedge, amplitude, contrast inversion).
+- The SSL v2 wedge analysis (flips only, wedge-preserving) and `wedge_power_fraction` tests.
+- `benchmarks/ssl_probe.py` / `ssl_finetune.py` scaffolding.
+
+---
+
+## 4. Design of the new pre-training ("shape-embedding pre-training")
+
+### 4.1 Principle
+A new training mode, `train.mode = embedding` (name open), trains the
+`ScaleConditionedSwinUNETR` so that the **L2-normalised embedding at voxel v describes the
+object centred at v**. This is the TomoTwin semantics ("the embedding of the subvolume
+centred here"), evaluated densely. Supervision comes from species identity on a broad
+labelled corpus. No pretext task is involved.
+
+Why dense instead of TomoTwin's box encoder: the picker *is* a dense UNet, so the pre-trained
+weights transfer without change, and one 64³ forward pass yields a stride-2 embedding map
+(decoder2 grid). TomoTwin needs one network pass per window position for the same map.
+
+### 4.2 Corpus and splits
+- **Main corpus:** DS-10490 through the normal pipeline-v2 `prepare_data` (multi-class, class
+  table from `experiments/configs/ds10490_species.csv`, filaments and membrane masks as
+  classes or negatives).
+- **Species split (new, essential):** hold out about 25 % of species (for example 32 of 132),
+  stratified by diameter and the `elongated` flag, and fixed in a versioned JSON. Held-out
+  species stay **in** the training tomograms, so their instances must be **don't-care**: no
+  anchor, no negative, excluded from background sampling. Otherwise they are trained into the
+  background cluster and the held-out test leaks. TomoTwin did not face this because it trained
+  on one protein per simulated volume. This is new logic (an "ignore" class flag next to
+  `class_available`).
+- **Run split:** reuse the boss split (`benchmarks/out/boss_20261122/split.json`: 239 / 20 / 40)
+  so the numbers are comparable with the boss picker.
+- **Real data:** CZII stays out of pre-training entirely. It is the transfer benchmark.
+  Apo-ferritin, β-galactosidase and β-amylase are not in DS-10490, so CZII also gives a
+  real-data unseen-species test.
+
+### 4.3 Sampling: instance-centred, class-balanced, paired crops
+TomoTwin balances by generating triplets per class. Here instance counts range from 1 to
+1.1 M per species (median about 4 500), so chunk-level repeat factors are not enough.
+- New sampler on top of the tomogram store: draw a **species uniformly** (optionally
+  √-frequency), then an instance, then a 64³ crop that contains the instance at a random
+  offset (margin ≥ radius). Each crop also carries every other labelled object it happens to
+  contain. Those become extra anchors, capped per class per batch
+  (`anchors_per_class`, as in Gate 7).
+- **Paired crops (context invariance):** for a fraction of items, cut a *second* crop around
+  the same instance at a different offset, level (apix) and augmentation draw. The instance's
+  centre embedding must match across the two crops. This is the one useful idea in SSL v2's
+  dense task (same location, different view). Here it is a *positive-only* signal inside
+  SupCon (same label), so it no longer drives instance discrimination. The second crop is cut
+  from the tomogram, so its noise is different only where the crop does not overlap. Draw an
+  independent wedge, CTF and noise degradation per crop (`gpu_augment`) so the overlap region
+  differs too.
+
+### 4.4 Embedding semantics per voxel
+| Voxel set | Label in the loss | Rationale |
+|---|---|---|
+| Within `r_pos = max(1, 0.1·d_vox)` of a labelled centre (train species) | species id | TomoTwin's ±2 px shift tolerance at 37 px |
+| `r_pos < r < 0.5 R` of any object | ignored | Content almost identical to the centre; forcing a difference fights the receptive field |
+| `0.5 R ≤ r ≤ 1.2 R` ring | "off-centre" negative-only (weight `ring_weight`, ablation 0 / 0.3 / 1) | Makes reference-similarity maps peak at centres, so maxima finding works |
+| Far from every object, in exhaustively annotated tomograms | background, negative-only | TomoTwin's `only_negative_labels` |
+| Membrane / filament voxels (masks) | own classes, or negative-only (ablation) | TomoTwin v0.5 added membranes and vesicles for the same reason |
+| Held-out species, unannotated classes | ignored | 4.2 |
+
+Negative-only labels never act as each other's positives, so "background" does not collapse
+into one point that the loss must keep tight.
+
+### 4.5 Losses
+- **Main:** multi-positive SupCon over dense anchors with the cross-batch memory bank (reuse
+  `supcon_loss` + `ContrastiveMemoryBank`, bank `max_age` from Gate 9). Temperature 0.1,
+  embedding 32-64 dims. Hard negatives by current similarity (reuse the
+  `sample_hard_negatives` ranking idea, but on embedding similarity rather than on picker
+  score).
+- **Proxy term (ablation, recommended):** cosine-softmax over learnable species prototypes
+  (`PrototypeClassifier`, Gate 9b `embed_ce_weight`), the normalised-softmax / ArcFace family
+  that TomoTwin also offers. Proxies speed up convergence with 100+ classes. They are dropped
+  at transfer for held-out evaluation.
+- **MultiSimilarity loss (ablation):** TomoTwin's final choice. Implement natively (about 40
+  lines); `pytorch-metric-learning` would be a new dependency (invariant 8).
+- **Auxiliary class-agnostic "objectness" heatmap (recommended):** one output channel trained
+  with the existing v2 picking loss on *all* train species merged (size-dependent Gaussian
+  targets, Hessian term scaled by `d_vox`). It gives the decoder and `out` layer a picking
+  prior that transfers directly, and the 1-channel `out` follows the existing "every class
+  starts as the old output" rule.
+- **Dropped:** rotation, relative scale, global crop contrastive, masked reconstruction
+  (recon possibly returns at low weight in Phase 5 for real-data adaptation).
+
+### 4.6 Scale
+Keep physical size discriminative, as TomoTwin does by fixing the voxel size:
+- Each species is trained at every level where `lo_c ≤ d_vox ≤ band_max` (the existing
+  `class_available` rule). The same species at two voxel sizes has the **same label**, which
+  gives sampling invariance, while different species of different physical size remain apart.
+- Feed `apix` to FiLM as the picker does. Ablation: also condition the *encoder* (one FiLM
+  after `swinViT` stage 2). The current encoder is unconditioned, which is the weak spot noted
+  in 3.4.
+- Default band and levels as for picking (10-32 voxels). For a TomoTwin-like single-scale
+  baseline arm, pin one level at 10.2 Å.
+
+### 4.7 Domain robustness
+- Per crop: wedge (`keep_angle` 30-60°), amplitude-spectrum randomisation, contrast inversion,
+  flips (wedge-preserving), intensity and noise, all from the existing `gpu_augment` ports.
+  Draw them independently for the two crops of a pair.
+- Simulation-to-real gap: measured, not assumed (5.2 E5). If it is large, Phase 5 adds
+  unlabelled real tomograms with a **negatives-free** dense consistency term (BYOL/VICReg
+  style, same physical location in two crops with decorrelated degradation; no negatives, so
+  there are no false negatives), at low weight next to the supervised loss.
+
+### 4.8 Architecture and transfer
+- Network: unchanged `ScaleConditionedSwinUNETR` (`out_channels = 1` for objectness).
+- Embedding head: `DenseProjectionHead` on `decoder2` (stride 2), the *same* module and
+  parameter names as the picker's `contrastive_head`. Transfer is then a plain state-dict load
+  (no copy hook). With `prototype_head` on, the picker's class logits start as cosines in a
+  pre-trained shape space.
+- Ablation: head on `decoder1` (full resolution) if stride 2 limits small species
+  (d_vox ≈ 10).
+- Transfer path: an explicit `_is_embedding_checkpoint` (no `RuntimeError` fallback). Load
+  backbone, decoder, `cond`, `out` and `contrastive_head`. Drop the proxies. The differential
+  LR stays (the encoder is now worth protecting).
+
+### 4.9 Inference: the general-model workflow (needed for evaluation as well)
+- `tomocpt embed`: tile with `GridSampler` 64³ and overlap ≥ 32 ("overlapping subvolumes").
+  Average the *normalised* decoder2 embeddings with the Hann weights already used by
+  `GridAggregator`, renormalise, and store `[E, D/2, H/2, W/2]` float16 per level (plus
+  coordinates in native voxels).
+- `tomocpt pick` reference mode: references = median embedding of k user picks, or of a
+  class's validation centres. Cosine map, then `peak_local_max_torch` with the class radius
+  (existing peak code), then thresholds calibrated like `predict/calibration`.
+- Clustering mode (later): k-means / HDBSCAN from scikit-learn 1.6 (no new dependency; UMAP
+  would need approval).
+
+---
+
+## 5. Evaluation protocol (defined before any training)
+
+### 5.1 Collapse and health monitors (logged every epoch, warned on)
+Embedding std across anchors, effective rank of the anchor embedding matrix, mean
+off-diagonal cosine, SupCon loss ÷ chance, and per-class anchor counts. These would have
+caught the Gate 5 failure on day one.
+
+### 5.2 Benchmarks
+| Id | Question | Protocol | Arms |
+|---|---|---|---|
+| E1 | Does the embedding generalise to **unseen species**? (the core of the philosophy) | DS-10490 test runs, held-out species. Reference = median embedding of k ∈ {1, 5, 20} centres from validation runs. Reference-picking F1 / F4 against exact points, threshold calibrated on validation runs | new; random init; SSL v2 (dense head); boss picker's contrastive head |
+| E2 | Is the space organised by species? | kNN accuracy and linear probe at centres (held-out species, split by run); clustering AMI (k-means, HDBSCAN) | same |
+| E3 | Seen-species quality | E1 on train species (upper reference) | same |
+| E4 | Does pre-training help the picker? | `ssl_finetune.py` arms on CZII with 1, 2 and all training tomograms, 3 seeds; Gate 5 acceptance rule (≥ +0.03 macro F-beta at 1-2 tomograms, ≥ −0.01 with all) | scratch; SSL v2; new |
+| E5 | Simulation-to-real gap | E1/E2 on CZII (apo-ferritin, β-galactosidase, β-amylase unseen; thyroglobulin and ribosome seen-ish) | new; random init; SSL v2 |
+| E6 | Boss picker | DS-10490 boss recipe fine-tuned from the new checkpoint versus the 22 Nov boss run | 2 |
+
+TomoTwin itself is **not** a baseline (human decision, 10 Dec 2026): the goal is its
+philosophy, not a head-to-head comparison. The bar is internal.
+
+Human acceptance (proposal): at k = 5, E1 mean F1 on held-out species is at least 0.8 × the
+same model's E3 F1 on train species (a small generalisation gap), and clearly above random
+init and SSL v2; and E4 passes the Gate 5 rule. Otherwise the mode stays opt-in.
+
+---
+
+## 6. Code plan
+
+| Area | Change |
+|---|---|
+| `defaultConfigs/embedding_config.py` (new) | `EmbeddingPretrainConfig`: `embed_dim`, `temperature`, `anchors_per_class`, `bank_size`, `bank_max_age`, `r_pos_frac`, `ring_weight`, `paired_crop_p`, `proxy_weight`, `objectness_weight`, `heldout_species` (path to JSON), `sampling: species_uniform | sqrt` |
+| `defaultConfigs/train_config.py` | `TrainingModes.embedding`, `train.embedding` field (default inert; invariant 1) |
+| `dataManager/instance_sampler.py` (new) | Species-balanced instance-centred `CropSampler` subclass; paired crops; reads `points.npy` from the tomogram store |
+| `labels/` / `dataManager/` | "ignore" class flag (held-out species, unannotated) next to `class_available`; voxel-label map renderer (centre / ring / background / ignore) on the GPU from points |
+| `networks/embeddingModel.py` (new) | `EmbeddingPretrainModel(BaseModel)`: forward_features → head; SupCon + bank + proxies + objectness; monitors (5.1) |
+| `training/discriminative.py` | Generalise `sample_anchors` / `supcon_loss` to accept negative-only and ignore labels (shared by Gate 7, no behaviour change at defaults) |
+| `training/helpers.py` | `_create_model` / `_prepare_data_if_needed` branches for the mode; `_is_embedding_checkpoint` transfer |
+| `predict/embed.py`, `predict/reference_pick.py` (new) | `tomocpt embed`, reference-based picking (4.9) |
+| `benchmarks/embed_probe.py` (new, from `ssl_probe.py`) | E1-E3, E5 |
+| SSL v2 | Frozen: no further development, kept loadable (invariant 2). Delete the `v2-feat/gate5b-wip` plan. Mark `ssl.version=2` "experimental" in `docs/options.md` |
+| SSL v1 | Unchanged (invariants 1/2). Optionally move `LossPretrain`'s global reads to arguments |
+| Later | Retire the `ssl_sources` chunk format once no checkpoint workflow needs to rebuild it |
+
+All new behaviour is opt-in, and the frozen tests stay untouched. Tests (TA first) follow the
+gate style: the sampler's class balance, ignore masking (held-out species never appear as
+anchors or negatives), paired-crop correspondence (± 0.5 voxel), embedding health on a tiny
+phantom with many species, DDP gradient coverage, transfer equality, and
+`tomocpt embed` tiling equivalence (overlap aggregation versus one large forward pass on a
+synthetic volume).
+
+---
+
+## 7. Phases
+
+| Phase | Content | Exit |
+|---|---|---|
+| P0: measure before building (about 1 GPU day, no training) | `embed_probe.py` E1/E2/E5 on existing checkpoints: boss run (supervised dense head over all 132 species, so this is the seen-species upper reference), SSL v2 CZII checkpoint, random init | Tells whether a SwinUNETR decoder2 embedding separates species at all, how far the boss head generalises to CZII species it never saw, and how large the simulation-to-real gap is |
+| P1: data | Species split JSON, ignore flag, instance sampler, paired crops, GPU voxel-label renderer; tests | Sampler tests pass; class histogram flat |
+| P2: model and loss | `EmbeddingPretrainModel`, monitors, transfer; tiny phantom slow tests (many species, held-out kNN) | Losses below chance, no collapse, held-out kNN on phantoms above random init |
+| P3: DS-10490 pre-training and E1-E3 | Full run plus ablations: proxies on/off, ring weight, decoder1 head, encoder FiLM, single 10.2 Å level | E1/E3 meet the acceptance bar (5.2) |
+| P4: transfer | E4 (CZII low-label), E6 (boss) | Human acceptance (5.2) |
+| P5 (optional) | Real-data adaptation term; more species by simulation (CryoETSim / polnet: new dependency, human decision); clustering mode | E5 gap closed |
+
+---
+
+## 8. Decisions needed from the human
+
+1. **Supervised pre-training is acceptable.** The new mode uses labels (simulated ground truth),
+   as TomoTwin does. It is not self-supervised, so the "SSL" name and Gate 5's goal statement
+   change.
+2. **Held-out species list** and whether CZII species that overlap DS-10490 (thyroglobulin,
+   80S ribosome) count as "seen".
+3. **Scale policy for pre-training:** band levels with FiLM (recommended) versus TomoTwin's
+   single fixed voxel size as the default.
+4. **Freeze SSL v2** (recommended) versus finishing 5b first.
+
+Settled: no TomoTwin baseline run (10 Dec 2026). The plan lives on `v2-plan/shape-embedding`
+(CLAUDE.md §8.0) and merges into `v2-dev` once accepted.
+
+## 9. Risks
+
+- **Context leakage.** SwinUNETR's receptive field covers the whole 64³ crop, so a centre
+  embedding can encode neighbours (crowding in DS-10490). Paired crops at different offsets
+  are the counter-measure. Measure E1 against local crowding density.
+- **Simulation-to-real gap.** DS-10490 noise, CTF and wedge may not match CZII. P0 measures it
+  first.
+- **Stride-2 embeddings for small species** (d_vox ≈ 10): ablate the decoder1 head.
+- **Anchor memory at about 130 classes.** Per-channel peak extraction from the 15 Nov fix
+  applies; the label renderer must stay per class or sparse.
+- **Proxies can memorise train species** and hurt held-out E1. Keep them as an ablation, and
+  drop them at transfer.
