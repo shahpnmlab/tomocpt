@@ -341,6 +341,34 @@ synthetic volume).
 
 ---
 
+### P0 results (12 Dec 2026)
+
+`benchmarks/embed_probe.py`, output `benchmarks/out/embed_p0_20261212/`. References from 20 examples,
+mean-centred contrastive head, thresholds from calibration runs. "Oracle" = embeddings painted from the truth.
+
+| | DS-10490 (40 test runs, 103 species) | CZII (7 tomograms, 6 species) |
+|---|---|---|
+| Boss head: picking F1 / F4 | 0.224 / 0.334 | 0.338 / 0.487 |
+| Random init: picking F1 | 0.003 | 0.008 |
+| Oracle: picking F1 | 0.988 | 0.986 |
+| Boss head: 5-NN accuracy at true centres | 0.47 (101 species at 6.8 A, chance 0.01) | 0.82 (chance 0.17) |
+
+- The stride-2 grid does not limit picking, so the `decoder1` head ablation has low priority.
+- Picking with 20 examples nearly equals the boss picker's own class head on the same runs and species
+  (mean F4 0.334 against 0.350).
+- The embedding transfers to real data and to an unseen species (apo-ferritin F1 0.50), but not to every one
+  (beta-galactosidase 0.17, beta-amylase 0.03).
+- 26 of the 103 species score below 0.05, 15 above 0.5. F1 rises with the number of training instances (Spearman
+  0.30), which supports species-balanced sampling. Large, rare complexes are the weakest size group.
+- In DS-10490 crops only about 8 % of the grid is background and 53 % is off-centre ring.
+
+Proposed held-out split: `experiments/configs/ds10490_heldout_species.json`
+(`experiments/make_ds10490_heldout.py`), 32 species, families kept together. The boss head, which trained on all of
+them, scores 0.252 on these 32 and 0.212 on the other 71: the held-out set is 1.19 times *easier*. The
+acceptance ratio "held-out at least 0.8 x seen" (Section 5) must therefore be read against 1.19, not 1.
+
+---
+
 ## 8. Decisions needed from the human
 
 1. **Supervised pre-training is acceptable.** The new mode uses labels (simulated ground truth),

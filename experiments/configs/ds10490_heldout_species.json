@@ -1,0 +1,266 @@
+{
+ "dataset": "DS-10490",
+ "rule": "Rules: a held-out species needs MIN_INSTANCES (enough for 20 references, calibration and test); families with a CZII species stay in training (80S ribosome, thyroglobulin), so CZII keeps its seen and unseen species; the families are drawn at random (SEED) to fill TARGET species with the size / elongation mix of the whole set.",
+ "seed": 42,
+ "heldout": [
+  1,
+  8,
+  11,
+  25,
+  26,
+  30,
+  31,
+  37,
+  38,
+  39,
+  41,
+  43,
+  47,
+  52,
+  53,
+  59,
+  61,
+  63,
+  74,
+  75,
+  88,
+  89,
+  91,
+  93,
+  96,
+  101,
+  105,
+  109,
+  110,
+  121,
+  124,
+  130
+ ],
+ "scored": [
+  1,
+  8,
+  11,
+  25,
+  26,
+  30,
+  31,
+  37,
+  38,
+  39,
+  41,
+  43,
+  47,
+  53,
+  59,
+  61,
+  63,
+  74,
+  75,
+  88,
+  89,
+  91,
+  93,
+  96,
+  101,
+  105,
+  109,
+  110,
+  121,
+  124,
+  130
+ ],
+ "species": {
+  "1": {
+   "name": "2-Enoyl_thioester_reductase_Etr1p_Etr2p",
+   "family": null,
+   "diameter_ang": 173.0,
+   "instances": 16572
+  },
+  "8": {
+   "name": "ATPase_domain_of_Ssb1",
+   "family": "Hsp70 ATPase fold",
+   "diameter_ang": 72.0,
+   "instances": 194368
+  },
+  "11": {
+   "name": "Ams1_and_Nbr1_complex",
+   "family": null,
+   "diameter_ang": 174.0,
+   "instances": 6482
+  },
+  "25": {
+   "name": "Cinnamoyl_esterase_Lj0536",
+   "family": null,
+   "diameter_ang": 81.0,
+   "instances": 675111
+  },
+  "26": {
+   "name": "Class_A_GPCR",
+   "family": "GPCR / G protein",
+   "diameter_ang": 149.0,
+   "instances": 3189
+  },
+  "30": {
+   "name": "DOCK2-ELMO1-RAC1_complex",
+   "family": null,
+   "diameter_ang": 336.0,
+   "instances": 722
+  },
+  "31": {
+   "name": "Diguanylate_cyclase_SiaD-SiaC_complex",
+   "family": null,
+   "diameter_ang": 156.0,
+   "instances": 34999
+  },
+  "37": {
+   "name": "FEN1-PCNA_complex",
+   "family": null,
+   "diameter_ang": 171.0,
+   "instances": 9467
+  },
+  "38": {
+   "name": "FabF",
+   "family": null,
+   "diameter_ang": 82.0,
+   "instances": 28077
+  },
+  "39": {
+   "name": "Fatty_acid_synthase",
+   "family": null,
+   "diameter_ang": 206.0,
+   "instances": 3056
+  },
+  "41": {
+   "name": "GATOR1-RAG",
+   "family": null,
+   "diameter_ang": 181.0,
+   "instances": 9842
+  },
+  "43": {
+   "name": "GTP_cyclohydrolase_I-GFRP_complex",
+   "family": null,
+   "diameter_ang": 139.0,
+   "instances": 24895
+  },
+  "47": {
+   "name": "GroEL",
+   "family": "chaperonin",
+   "diameter_ang": 189.0,
+   "instances": 8623
+  },
+  "52": {
+   "name": "Hsp60-Hsp10_football_complex",
+   "family": "chaperonin",
+   "diameter_ang": 249.0,
+   "instances": 424
+  },
+  "53": {
+   "name": "Hsp70_ATPase_domain",
+   "family": "Hsp70 ATPase fold",
+   "diameter_ang": 72.0,
+   "instances": 483580
+  },
+  "59": {
+   "name": "LRRC8D_channel",
+   "family": null,
+   "diameter_ang": 185.0,
+   "instances": 2808
+  },
+  "61": {
+   "name": "M1_protein_in_complex_with_human_fibrinogen",
+   "family": null,
+   "diameter_ang": 211.0,
+   "instances": 2780
+  },
+  "63": {
+   "name": "Mannosidase_BT2199",
+   "family": null,
+   "diameter_ang": 132.0,
+   "instances": 34128
+  },
+  "74": {
+   "name": "OprM-MexA_complex",
+   "family": null,
+   "diameter_ang": 338.0,
+   "instances": 846
+  },
+  "75": {
+   "name": "PI4KIIIa_lipid_kinase_complex",
+   "family": null,
+   "diameter_ang": 286.0,
+   "instances": 1208
+  },
+  "88": {
+   "name": "Retromer-Vps5_SNX-BAR_complex",
+   "family": null,
+   "diameter_ang": 197.0,
+   "instances": 2042
+  },
+  "89": {
+   "name": "Ribonuclease_P-tRNA_complex",
+   "family": null,
+   "diameter_ang": 191.0,
+   "instances": 5613
+  },
+  "91": {
+   "name": "S-layer_protein_SbsC",
+   "family": null,
+   "diameter_ang": 144.0,
+   "instances": 83459
+  },
+  "93": {
+   "name": "SARS-CoV-2_Spike_Glycoprotein_with_one_ACE2",
+   "family": null,
+   "diameter_ang": 231.0,
+   "instances": 5322
+  },
+  "96": {
+   "name": "Spondweni_virus_prME_spike",
+   "family": null,
+   "diameter_ang": 184.0,
+   "instances": 6926
+  },
+  "101": {
+   "name": "TRiC",
+   "family": "chaperonin",
+   "diameter_ang": 229.0,
+   "instances": 77230
+  },
+  "105": {
+   "name": "Transducin_and_Phosphodiesterase_6",
+   "family": "GPCR / G protein",
+   "diameter_ang": 165.0,
+   "instances": 12304
+  },
+  "109": {
+   "name": "VP1A_and_VP1B",
+   "family": null,
+   "diameter_ang": 186.0,
+   "instances": 13510
+  },
+  "110": {
+   "name": "Wzc_K540M",
+   "family": null,
+   "diameter_ang": 174.0,
+   "instances": 2247
+  },
+  "121": {
+   "name": "complex_of_Sse1p_and_Hsp70",
+   "family": "Hsp70 ATPase fold",
+   "diameter_ang": 116.0,
+   "instances": 22766
+  },
+  "124": {
+   "name": "heterotrimeric_G-protein_complex",
+   "family": "GPCR / G protein",
+   "diameter_ang": 103.0,
+   "instances": 3215
+  },
+  "130": {
+   "name": "prApe1",
+   "family": null,
+   "diameter_ang": 155.0,
+   "instances": 34363
+  }
+ }
+}

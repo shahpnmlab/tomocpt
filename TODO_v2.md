@@ -256,3 +256,11 @@ Filaments are less tested than particles (Gate 6 passed on synthetic data plus a
       report `.claude/reports/gate_10_report.json`.
 - [ ] 10.2 Human review: the diagnostic list and the internal fields (report), and the test dispute on
       the `cli_slim` help scan (`.claude/reports/gate_10_test_dispute.md`).
+
+## 11. Gate 11 — supervised shape-embedding pre-training (go-ahead 12 Dec 2026)
+Plan `docs/pretraining_overhaul_plan.md`, spec `.claude/agents/11_AGENT_SHAPE_EMBEDDING.md`, branch `v2-feat/shape-embedding`.
+- [x] P0 embedding probe on the boss checkpoint (12 Dec 2026, `benchmarks/out/embed_p0_20261212/`; results in the plan).
+- [x] 11a data and targets (12 Dec 2026): balanced instance crops, anchors, negatives, held-out species; tests `tests/gate11/`.
+- [ ] Human: approve the held-out species (`experiments/configs/ds10490_heldout_species.json`) and the acceptance rule.
+- [ ] 11b model, losses, collapse monitors, transfer into the picker.
+- [ ] 11c DS-10490 pre-training run and ablations (ring weight first).
