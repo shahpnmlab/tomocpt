@@ -420,10 +420,14 @@ class GpuAugment:
     ``train=False`` draws nothing (validation); explicit ``affine [B, 3, 3]`` and ``elastic
     [B, 3, n, n, n]`` to ``__call__`` replace the random spatial draw (tests).
     ``device``: ``auto`` keeps tomograms on the batch's GPU when they fit (half the free memory),
-    ``cuda`` always, ``cpu`` never (crops are read from the memory-mapped store)."""
+    ``cuda`` always, ``cpu`` never (crops are read from the memory-mapped store).
+    ``render=False`` (Gate 11): no dense ``target_data``; the batch gets the transformed objects,
+    ``points [P, 6]`` = ``(b, z, y, x, class, d_vox)`` and ``segments [M, 9]`` = ``(b, z0, y0, x0, z1,
+    y1, x1, class, d_vox)``, float32. Elastic deformation is refused: it changes the shapes."""
 
     def __init__(self, stores: Sequence, n_classes: int, augmentation=None, chunk_size: int = 64,
-                 zoom_aug_max: float = 1.0, band_max: float = 32.0, device: str = "auto", train: bool = True):
+                 zoom_aug_max: float = 1.0, band_max: float = 32.0, device: str = "auto", train: bool = True,
+                 render: bool = True):
         from tomocpt.defaultConfigs.train_config import AugmentationConfig
 
         self.stores = list(stores)
@@ -437,6 +441,10 @@ class GpuAugment:
         self.train = bool(train)
         self.mode = str(_ev(getattr(self.cfg, "rotation_mode", "affine")))
         self.label_interp = str(_ev(getattr(self.cfg, "label_interpolation", "nearest")))
+        self.render = bool(render)
+        if not self.render and self.mode != "flips" and float(self.cfg.elastic_weight) > 0 \
+                and float(self.cfg.elastic_blur_p) > 0:
+            raise ValueError("render=False needs augmentation.elastic_weight=0 (elastic deformation changes shapes)")
         self.has_negative_masks = any(getattr(s, "has_negative_mask", False) for s in self.stores)
         from tomocpt.dataManager.dataloading import build_fourier_degradation
 
@@ -694,11 +702,20 @@ class GpuAugment:
                 mode = "bilinear" if self.label_interp == "linear" else "nearest"
                 warped_targets[b] = self._sample(tg, loc, mode, pad=0.0)
 
-        tgt = torch.zeros((B, C, n, n, n), dtype=torch.float32, device=device)
-        if pts_all:
+        if not self.render:
+            def rows(parts, owner, width):
+                if not parts:
+                    return torch.zeros((0, width + 1), dtype=torch.float32, device=device)
+                return torch.cat([torch.cat(owner)[:, None].to(torch.float64), torch.cat(parts)], 1).float()
+
+            objects = {"points": rows(pts_all, pbi, 5), "segments": rows(segs_all, sbi, 8)}
+            tgt = None
+        else:
+            tgt = torch.zeros((B, C, n, n, n), dtype=torch.float32, device=device)
+        if self.render and pts_all:
             tgt = torch.maximum(tgt, render_targets_torch(torch.cat(pts_all), (n,) * 3, C,
                                                           batch_index=torch.cat(pbi), batch_size=B))
-        if segs_all:
+        if self.render and segs_all:
             tgt = torch.maximum(tgt, render_tubes_torch(torch.cat(segs_all), (n,) * 3, C,
                                                         batch_index=torch.cat(sbi), batch_size=B))
         for b, tg in warped_targets.items():
@@ -712,7 +729,10 @@ class GpuAugment:
 
         out = {k: v for k, v in batch.items() if k not in ("store_index", "corner", "otf_train")}
         out["input_data"] = x.contiguous()
-        out["target_data"] = tgt
+        if self.render:
+            out["target_data"] = tgt
+        else:
+            out.update(objects)
         if self.has_negative_masks:
             out["negative_mask"] = torch.stack(negs)[:, None]
         if "class_d_vox" in out and bool((zoom != 1).any()):

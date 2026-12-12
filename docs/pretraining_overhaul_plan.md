@@ -283,19 +283,22 @@ caught the Gate 5 failure on day one.
 ### 5.2 Benchmarks
 | Id | Question | Protocol | Arms |
 |---|---|---|---|
-| E1 | Does the embedding generalise to **unseen species**? (the core of the philosophy) | DS-10490 test runs, held-out species. Reference = median embedding of k ∈ {1, 5, 20} centres from validation runs. Reference-picking F1 / F4 against exact points, threshold calibrated on validation runs | new; random init; SSL v2 (dense head); boss picker's contrastive head |
+| E1 | Does the embedding generalise to **unseen species**? (the core of the philosophy) | DS-10490 test runs, held-out species. Reference = median embedding of k ∈ {1, 5, 20} centres from validation runs. Reference-picking F1 / F4 against exact points, threshold calibrated on validation runs | new; random init; boss picker's contrastive head |
 | E2 | Is the space organised by species? | kNN accuracy and linear probe at centres (held-out species, split by run); clustering AMI (k-means, HDBSCAN) | same |
 | E3 | Seen-species quality | E1 on train species (upper reference) | same |
-| E4 | Does pre-training help the picker? | `ssl_finetune.py` arms on CZII with 1, 2 and all training tomograms, 3 seeds; Gate 5 acceptance rule (≥ +0.03 macro F-beta at 1-2 tomograms, ≥ −0.01 with all) | scratch; SSL v2; new |
-| E5 | Simulation-to-real gap | E1/E2 on CZII (apo-ferritin, β-galactosidase, β-amylase unseen; thyroglobulin and ribosome seen-ish) | new; random init; SSL v2 |
+| E4 | Does pre-training help the picker? | `ssl_finetune.py` arms on CZII with 1, 2 and all training tomograms, 3 seeds; Gate 5 acceptance rule (≥ +0.03 macro F-beta at 1-2 tomograms, ≥ −0.01 with all) | scratch; new |
+| E5 | Simulation-to-real gap | E1/E2 on CZII (apo-ferritin, β-galactosidase, β-amylase unseen; thyroglobulin and ribosome seen-ish) | new; random init |
 | E6 | Boss picker | DS-10490 boss recipe fine-tuned from the new checkpoint versus the 22 Nov boss run | 2 |
+
+The existing SSL v2 weights are **not** a baseline either (human decision, 12 Dec 2026): that model is
+wrong (Section 3), so a comparison against it says nothing.
 
 TomoTwin itself is **not** a baseline (human decision, 10 Dec 2026): the goal is its
 philosophy, not a head-to-head comparison. The bar is internal.
 
 Human acceptance (proposal): at k = 5, E1 mean F1 on held-out species is at least 0.8 × the
 same model's E3 F1 on train species (a small generalisation gap), and clearly above random
-init and SSL v2; and E4 passes the Gate 5 rule. Otherwise the mode stays opt-in.
+init; and E4 passes the Gate 5 rule. Otherwise the mode stays opt-in.
 
 ---
 
@@ -329,7 +332,7 @@ synthetic volume).
 
 | Phase | Content | Exit |
 |---|---|---|
-| P0: measure before building (about 1 GPU day, no training) | `embed_probe.py` E1/E2/E5 on existing checkpoints: boss run (supervised dense head over all 132 species, so this is the seen-species upper reference), SSL v2 CZII checkpoint, random init | Tells whether a SwinUNETR decoder2 embedding separates species at all, how far the boss head generalises to CZII species it never saw, and how large the simulation-to-real gap is |
+| P0: measure before building (about 1 GPU day, no training) | `embed_probe.py` E1/E2/E5 on existing checkpoints: boss run (supervised dense head over all 132 species, so this is the seen-species upper reference), random init | Tells whether a SwinUNETR decoder2 embedding separates species at all, how far the boss head generalises to CZII species it never saw, and how large the simulation-to-real gap is |
 | P1: data | Species split JSON, ignore flag, instance sampler, paired crops, GPU voxel-label renderer; tests | Sampler tests pass; class histogram flat |
 | P2: model and loss | `EmbeddingPretrainModel`, monitors, transfer; tiny phantom slow tests (many species, held-out kNN) | Losses below chance, no collapse, held-out kNN on phantoms above random init |
 | P3: DS-10490 pre-training and E1-E3 | Full run plus ablations: proxies on/off, ring weight, decoder1 head, encoder FiLM, single 10.2 Å level | E1/E3 meet the acceptance bar (5.2) |
@@ -347,10 +350,10 @@ synthetic volume).
    80S ribosome) count as "seen".
 3. **Scale policy for pre-training:** band levels with FiLM (recommended) versus TomoTwin's
    single fixed voxel size as the default.
-4. **Freeze SSL v2** (recommended) versus finishing 5b first.
 
-Settled: no TomoTwin baseline run (10 Dec 2026). The plan lives on `v2-plan/shape-embedding`
-(CLAUDE.md §8.0) and merges into `v2-dev` once accepted.
+Settled: no TomoTwin baseline run (10 Dec 2026). SSL v2 is not developed further and its weights are
+not compared against (12 Dec 2026). New external libraries are approved for this work (12 Dec 2026).
+Go-ahead to start given 12 Dec 2026; work is on `v2-feat/shape-embedding`.
 
 ## 9. Risks
 
