@@ -11,12 +11,14 @@ from tomocpt.defaultConfigs.scale_config import ScaleConfig
 from tomocpt.defaultConfigs.particles_config import ParticlesConfig
 from tomocpt.defaultConfigs.ssl_config import SSLConfig
 from tomocpt.defaultConfigs.discriminative_config import DiscriminativeConfig
+from tomocpt.defaultConfigs.embedding_config import EmbeddingPretrainConfig
 from tomocpt.defaultConfigs.otf_config import OnTheFlyConfig
 
 
 class TrainingModes(str, Enum):
     selfSupervised = "selfSupervised"
     picking = "picking"
+    embedding = "embedding"  # supervised shape-embedding pre-training (Gate 11)
 
 
 @dataclass
@@ -375,6 +377,9 @@ class TrainConfig:
     ssl: Annotated[
         SSLConfig, typer.Option(help="Self-supervised pretraining settings (mode=selfSupervised)")
     ] = field(default_factory=SSLConfig)
+    embedding: Annotated[
+        EmbeddingPretrainConfig, typer.Option(help="Supervised shape-embedding pre-training settings (mode=embedding)")
+    ] = field(default_factory=EmbeddingPretrainConfig)
     discriminative: Annotated[
         DiscriminativeConfig,
         typer.Option(help="Discriminative training of v2 pickers: contrastive loss, focal value term (Gate 7)"),

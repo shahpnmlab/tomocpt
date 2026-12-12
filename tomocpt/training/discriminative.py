@@ -384,7 +384,8 @@ def prototype_ce_loss(cos: torch.Tensor, rows: torch.Tensor, allowed: torch.Tens
 # --------------------------------------------------------------------------------------
 
 def supcon_loss(embeddings: torch.Tensor, labels: torch.Tensor, bank_embeddings: Optional[torch.Tensor] = None,
-                bank_labels: Optional[torch.Tensor] = None, temperature: float = 0.1) -> torch.Tensor:
+                bank_labels: Optional[torch.Tensor] = None, temperature: float = 0.1,
+                weights: Optional[torch.Tensor] = None, per_class: bool = False) -> torch.Tensor:
     """Supervised contrastive loss (Khosla et al. 2020, L_out), computed in float32.
 
     ``embeddings [N, d]`` with ``labels [N]`` (``-1`` = background / negative: never an anchor,
@@ -392,6 +393,9 @@ def supcon_loss(embeddings: torch.Tensor, labels: torch.Tensor, bank_embeddings:
     anchors. Embeddings are L2-normalised here. An anchor's loss is the negative mean, over its
     positives (same label, other entries), of ``log softmax`` of its similarities to every other
     entry. Anchors without a positive are skipped; with none the loss is ``0`` with a gradient path.
+
+    Gate 11: ``weights [N]`` multiply the batch entries in the denominators (bank entries weigh 1), and
+    ``per_class`` averages the anchors of each label first, then the labels.
     """
     labels = labels.to(embeddings.device).long()
     z = F.normalize(embeddings.float(), dim=1)
@@ -406,6 +410,9 @@ def supcon_loss(embeddings: torch.Tensor, labels: torch.Tensor, bank_embeddings:
     s = (z @ allz.T) / float(temperature)  # [N, N + K]
     self_mask = torch.zeros_like(s, dtype=torch.bool)
     self_mask[torch.arange(N), torch.arange(N)] = True
+    if weights is not None:
+        w = weights.to(s)
+        s = s + torch.cat([w, w.new_ones(len(ally) - N)]).log()[None]
     s = s.masked_fill(self_mask, float("-inf"))
     logp = s - torch.logsumexp(s, dim=1, keepdim=True)
     pos = (labels[:, None] == ally[None, :]) & ~self_mask & (labels[:, None] >= 0)
@@ -414,6 +421,10 @@ def supcon_loss(embeddings: torch.Tensor, labels: torch.Tensor, bank_embeddings:
     if not bool(ok.any()):
         return zero
     per = -torch.where(pos, logp, torch.zeros_like(logp)).sum(1)[ok] / npos[ok].float()
+    if per_class:
+        _, row = labels[ok].unique(return_inverse=True)
+        n = torch.bincount(row).to(per.dtype)
+        per = torch.zeros_like(n).index_add_(0, row, per) / n
     return per.mean() + zero
 
 

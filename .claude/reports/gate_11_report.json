@@ -1,0 +1,37 @@
+{
+ "gate_id": "11a+11b",
+ "agent_name": "11_AGENT_SHAPE_EMBEDDING",
+ "status": "PASSED",
+ "base_ref": "v2-feat/shape-embedding",
+ "changes": [
+  "train.mode=embedding: networks/embeddingModel.EmbeddingPretrainModel (SupCon + bank, species proxies, objectness heatmap, collapse and 5-NN monitors)",
+  "dataManager/instance_sampler, training/embedding_targets (11a); EmbeddingData batches carry a tomogram index",
+  "supcon_loss: optional weights and per_class (defaults bit-identical)",
+  "training/helpers: data preparation, sampling, Fourier and Swin-memory handling for the mode; transfer into v2 pickers; foreign sources refused",
+  "benchmarks/embed_probe.py: pre-training checkpoints, --heldout; experiments/run_embed_ds10490.sh"
+ ],
+ "config_fields_added": [
+  "train.embedding.* (EmbeddingPretrainConfig; no CLI flags)"
+ ],
+ "pass_criteria": {
+  "G11-C1..C9": "pass (11a tests)",
+  "G11-C10..C16": "pass",
+  "G11-C17": "pass: held-out 5-NN 0.18->0.997 (seed 0), 0.28->0.998 (seed 1); SupCon/chance 0.73"
+ },
+ "known_limitations": [
+  "Tests written by the implementing agent, before the code; no separate Test Author; not hashed in gate_status.json",
+  "One test was changed before its first run (proxy rows of held-out species), see tests/gate11/README.md",
+  "C17 shapes are easy; DS-10490 result pending (11c)",
+  "DDP covered by gradient checks on one process only; no multi-GPU run",
+  "The committed test parametrizes seed 0; seed 1 was run by hand"
+ ],
+ "measurements": {
+  "boss store": "about 1.0 s per step of 16 crops (network 0.65 s, augmentation 0.12 s, negative maps 0.14 s), 22 GB GPU memory"
+ },
+ "pytest_fast": {
+  "command": "pytest tests -m 'not slow'",
+  "passed": 1448,
+  "failed": 0,
+  "skipped": 27
+ }
+}

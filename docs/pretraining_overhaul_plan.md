@@ -362,10 +362,11 @@ mean-centred contrastive head, thresholds from calibration runs. "Oracle" = embe
   0.30), which supports species-balanced sampling. Large, rare complexes are the weakest size group.
 - In DS-10490 crops only about 8 % of the grid is background and 53 % is off-centre ring.
 
-Proposed held-out split: `experiments/configs/ds10490_heldout_species.json`
+Held-out split (approved 12 Dec 2026): `experiments/configs/ds10490_heldout_species.json`
 (`experiments/make_ds10490_heldout.py`), 32 species, families kept together. The boss head, which trained on all of
 them, scores 0.252 on these 32 and 0.212 on the other 71: the held-out set is 1.19 times *easier*. The
-acceptance ratio "held-out at least 0.8 x seen" (Section 5) must therefore be read against 1.19, not 1.
+acceptance rule (human, 12 Dec 2026, replaces "0.8 x" in Section 5) is therefore: held-out F1 at k = 20 at least
+0.95 x the training-species F1, and above 0.25.
 
 ---
 

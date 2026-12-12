@@ -69,7 +69,7 @@ Paths used by several commands; `training_data_dir` and `chunks_dir` are also th
 | `train.n_cpus_for_preprocessing` | advanced | int | `8` | Number of CPU workers for the initial chunking/preprocessing step. |
 | `train.n_cpus_for_dataloading` | basic (flag) | int | `8` | Number of CPU workers per GPU for the PyTorch DataLoader during training. |
 | `train.experiment_name` | basic (flag) | optional str | `tomocpt` | The name of the experiment |
-| `train.mode` | basic (flag) | one of: selfSupervised, picking | `picking` | The training mode |
+| `train.mode` | basic (flag) | one of: selfSupervised, picking, embedding | `picking` | The training mode |
 | `train.train_on` | advanced | one of: tomos, chunks | `tomos` | Whether to split train-val on chunks or tomograms |
 | `train.resume_from` | basic (flag) | optional path | `none` | Path to a checkpoint to resume a previously interrupted training run. |
 | `train.fine_tune_from` | basic (flag) | optional path | `none` | Path to a checkpoint to use as a starting point for fine-tuning or distillation. |
@@ -274,6 +274,31 @@ Self-supervised pretraining settings (mode=selfSupervised)
 | `train.ssl.keep_angle_min` | advanced | float | `30.0` | v2: minimum kept wedge half-angle (deg) in D |
 | `train.ssl.keep_angle_max` | advanced | float | `60.0` | v2: maximum kept wedge half-angle (deg) in D |
 | `train.ssl.inversion_p` | advanced | float | `0.5` | v2: probability of contrast inversion of a view and its target |
+
+### train.embedding
+
+Supervised shape-embedding pre-training settings (mode=embedding)
+
+| Option | Level | Type | Default | Help |
+|---|---|---|---|---|
+| `train.embedding.heldout_species` | advanced | optional str | `none` | JSON file {"heldout": [class numbers]}: species never used in the loss (no anchor, no negative near them), kept to measure generalisation |
+| `train.embedding.sampling` | advanced | str | `species_uniform` | How training crops pick a species: 'species_uniform' or 'sqrt' (square root of its count) |
+| `train.embedding.max_instance_repeats` | advanced | float | `8.0` | An instance is drawn at most this many times per epoch on average (rare species) |
+| `train.embedding.paired_crop_p` | advanced | float | `0.5` | Probability that a crop is followed by a second crop of the same particle (other offset, voxel size and augmentation) |
+| `train.embedding.r_pos_frac` | advanced | float | `0.1` | Positive anchors lie within max(1 voxel, this fraction of the diameter) of a centre |
+| `train.embedding.anchors_per_class` | advanced | int | `16` | Maximum positive anchors per species and batch |
+| `train.embedding.ring_negatives` | advanced | int | `256` | Negatives per batch from the ring around particles (0.5 to 1.2 radii off centre) |
+| `train.embedding.background_negatives` | advanced | int | `256` | Negatives per batch far from every labelled object (needs exhaustive annotation) |
+| `train.embedding.structure_negatives` | advanced | int | `64` | Negatives per batch on filaments and in prepData.negative_masks |
+| `train.embedding.embed_dim` | advanced | int | `64` | Size of the shape embedding (the picker's train.discriminative.embed_dim must be equal for the head to be transferred) |
+| `train.embedding.temperature` | advanced | float | `0.1` | Temperature of the supervised contrastive loss |
+| `train.embedding.bank_size` | advanced | int | `256` | Memory bank: positive embeddings kept per species |
+| `train.embedding.bank_max_age` | advanced | int | `2000` | Memory bank: entries older than this many steps are not used (0 = no limit) |
+| `train.embedding.ring_weight` | advanced | float | `1.0` | Weight of the ring negatives in the contrastive denominator (0 = none) |
+| `train.embedding.proxy_weight` | advanced | float | `0.5` | Weight of the species-proxy cross-entropy (0 = off) |
+| `train.embedding.proxy_scale` | advanced | float | `10.0` | Scale of the cosine logits of the species proxies |
+| `train.embedding.objectness_weight` | advanced | float | `1.0` | Weight of the class-agnostic particle heatmap (trains the last decoder stage) |
+| `train.embedding.val_samples` | advanced | int | `2048` | Fixed validation crops (all species, held-out ones included) |
 
 ### train.discriminative
 

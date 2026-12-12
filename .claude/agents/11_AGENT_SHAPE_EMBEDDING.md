@@ -5,7 +5,7 @@ reasons). Branch `v2-feat/shape-embedding`. Existing SSL v2 weights are never a 
 
 A new training mode makes the L2-normalised embedding at position `v` describe the object centred at `v`.
 Supervision = species identity over a broad corpus. Sub-gates: **11a** data and targets (this section is
-complete), **11b** model, losses, transfer (spec added before its tests), **11c** runs and ablations.
+complete), **11b** model, losses, transfer, **11c** runs and ablations.
 
 ## 11a. Data and targets
 
@@ -55,6 +55,54 @@ complete), **11b** model, losses, transfer (spec added before its tests), **11c*
 | G11-C8 | `sample_embeddings` returns a linear ramp exactly (± 1e-4) at sub-voxel positions |
 | G11-C9 | `EmbeddingData` gives training and fixed validation batches from a tomogram store |
 
+## 11b. Model, losses, monitors, transfer
+
+### Mode and fields
+`train.mode = embedding` (`TrainingModes.embedding`); needs `data_pipeline_version = 2`, `network.scale_conditioning =
+true` and a tomogram store (`train.sampling = auto` resolves to `on_the_fly`), else `ValueError`. A picking run's
+store is reused as it is. `augmentation.fourier_auto` applies as for pipeline-v2 picking. `train.embedding` =
+`EmbeddingPretrainConfig`; no effect in the other modes. New fields: `embed_dim` 64, `temperature` 0.1, `bank_size` 256
+(positives only), `bank_max_age` 2000, `ring_weight` 1.0, `proxy_weight` 0.5, `proxy_scale` 10, `objectness_weight` 1.0.
+
+### `tomocpt/networks/embeddingModel.py`: `EmbeddingPretrainModel(BaseModel)`
+- `model`: `ScaleConditionedSwinUNETR`, one output channel; `contrastive_head`: `DenseProjectionHead(fs, embed_dim)` on
+  `decoder2` (the picker's name, so the transfer is a state-dict copy); `contrastive_bank`; `prototype_classifier`
+  (`proxy_weight > 0`); buffer `heldout` bool `[C]` (from `embedding.heldout_species`, kept in the checkpoint).
+- `embedding_losses(emb_map, logits, batch, generator=None, use_bank=True) -> dict` with `supcon`, `proxy`, `objectness`,
+  `loss`, `chance`, `n_anchors`. `generator=None` is the validation draw (anchors at the centres).
+  - SupCon: positives = `positive_anchors`; negatives (label -1) = `sample_negatives`; ring negatives weigh `ring_weight`
+    in the denominator (0 removes them); the loss is the mean over **species** of the mean over their anchors.
+  - Proxy: cosine-softmax of the positive anchors over the trained particle species; held-out species and the background are
+    masked out (negatives must not form a cluster), so their rows get a zero gradient.
+  - Objectness: the v2 picking loss on one channel, target = maximum over all trained available species. Voxels inside a
+    held-out or unavailable particle do not count.
+- Validation logs `val_loss`, the loss terms, `val_supcon_over_chance`, and at the epoch end `val_knn_trained`, `val_knn_heldout` (5-NN
+  balanced accuracy over all species, neighbours from other tomograms only), `val_embed_std`, `val_embed_rank` (effective
+  rank), `val_embed_cos` (mean off-diagonal cosine). A warning is logged when the mean cosine exceeds 0.95 or the rank is below 3.
+
+### Shared code (defaults unchanged)
+`supcon_loss(..., weights=None, per_class=False)`: `weights [N]` multiply the batch entries in the denominators;
+`per_class` averages per label first.
+
+### Transfer (`training/helpers.py`)
+`fine_tune_from` an embedding checkpoint into a pipeline-v2 picker: backbone, decoder, `cond` and `out` (copied into
+every channel) as for a one-channel source, and `contrastive_head` when the picker has one of the same size. Bank,
+proxies and `heldout` are dropped. Differential LR as for every fine-tune. `fine_tune_from` in embedding mode accepts embedding
+checkpoints only; `resume_from` resumes.
+
+### Pass criteria
+| Id | Criterion |
+|---|---|
+| G11-C10 | Default config: mode `picking`, existing behaviour unchanged (full fast suite); `supcon_loss` defaults bit-identical |
+| G11-C11 | Every trainable parameter has a gradient after one step, also without any anchor (DDP) |
+| G11-C12 | No loss term has a gradient inside a held-out object (embedding map and logits) |
+| G11-C13 | A weight of 2 equals a duplicated negative, 0 a removed one; `per_class` equals the hand-computed mean |
+| G11-C14 | Wrong setups are refused (v1, no scale conditioning, chunk storage, foreign `fine_tune_from`) |
+| G11-C15 | Transfer: equal weights, equal `contrastive_head`, every picker channel = the objectness channel, differential LR |
+| G11-C16 | `train()` runs end to end on a picking store, writes a checkpoint that reloads without the JSON file, and resumes |
+| G11-C17 | (slow) shapes phantom: SupCon below chance, no collapse, held-out 5-NN above random init by 0.15 |
+
 ## Allowed write paths
-The modules above, `tests/gate11/**`, `benchmarks/embed_probe.py`, `experiments/configs/ds10490_heldout_species.json`,
+The modules above, `tomocpt/defaultConfigs/train_config.py` (mode, `embedding`), `tomocpt/networks/baseModel.py` (`build_model`),
+`tomocpt/training/{discriminative,helpers,run}.py`, `docs/options.md` (generated), `tests/gate11/**`, `benchmarks/embed_probe.py`, `experiments/configs/ds10490_heldout_species.json`,
 `docs/pretraining_overhaul_plan.md`, `TODO_v2.md`.

@@ -261,6 +261,8 @@ Filaments are less tested than particles (Gate 6 passed on synthetic data plus a
 Plan `docs/pretraining_overhaul_plan.md`, spec `.claude/agents/11_AGENT_SHAPE_EMBEDDING.md`, branch `v2-feat/shape-embedding`.
 - [x] P0 embedding probe on the boss checkpoint (12 Dec 2026, `benchmarks/out/embed_p0_20261212/`; results in the plan).
 - [x] 11a data and targets (12 Dec 2026): balanced instance crops, anchors, negatives, held-out species; tests `tests/gate11/`.
-- [ ] Human: approve the held-out species (`experiments/configs/ds10490_heldout_species.json`) and the acceptance rule.
-- [ ] 11b model, losses, collapse monitors, transfer into the picker.
-- [ ] 11c DS-10490 pre-training run and ablations (ring weight first).
+- [x] Human approval (12 Dec 2026): held-out species `experiments/configs/ds10490_heldout_species.json`; acceptance = held-out
+  F1 (k = 20) at least 0.95 x the training-species F1 and above 0.25 (the boss head's F1 on the same 32 species).
+- [x] 11b model, losses, collapse monitors, transfer into the picker (12 Dec 2026); report `.claude/reports/gate_11_report.json`.
+- [ ] 11c DS-10490 pre-training: first run started 12 Dec 2026 (`experiments/run_embed_ds10490.sh`, output
+  `benchmarks/out/embed_ds10490_20261212/`); then ablations (ring weight first).

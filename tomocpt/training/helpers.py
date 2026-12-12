@@ -22,6 +22,7 @@ from tomocpt.utils import read_particles_csvs, accelerator_selector
 from tomocpt.defaultConfigs.train_config import TrainingModes
 from tomocpt.networks.pickingModel import BasePickingModel
 from tomocpt.networks.distillationModel import DistillationPickingModel
+from tomocpt.networks.embeddingModel import EmbeddingPretrainModel
 from tomocpt.networks.selfSupervisedModel import SelfSupervisedModel
 from tomocpt.training.callbacks import LRVerificationCallback
 from tomocpt.logger import get_logger
@@ -34,6 +35,9 @@ from tomocpt.configManager.configManager import (
 )
 
 logging = get_logger()
+
+#: Modes that train on labelled pipeline data
+LABELLED_MODES = (TrainingModes.picking, TrainingModes.embedding)
 
 
 def _prepare_data_if_needed(config: DictConfig):
@@ -48,6 +52,12 @@ def _prepare_data_if_needed(config: DictConfig):
     logging.info("Checking for prepared data...")
     resolve_sampling(config)
     resolve_fourier_augmentation(config)
+    if config.mode == TrainingModes.embedding:
+        if int(getattr(config, "data_pipeline_version", 1) or 1) != 2:
+            raise ValueError("train.mode=embedding needs train.data_pipeline_version=2")
+        if _requested_storage(config) != "tomogram":
+            raise ValueError("train.mode=embedding needs a tomogram store (train.sampling=on_the_fly): "
+                             f"{config.chunks_dir} holds chunk files, or train.sampling=chunks was set")
     if config.mode == TrainingModes.selfSupervised:
         if _ssl_version(config) == 2:
             _prepare_ssl_v2_data_if_needed(config)
@@ -59,7 +69,7 @@ def _prepare_data_if_needed(config: DictConfig):
                 f"chunk format mismatch: {config.chunks_dir} holds SSL v2 source chunks but "
                 "train.ssl.version=1. Use another chunks_dir, or set train.ssl.version=2."
             )
-    require_labels = config.mode == TrainingModes.picking
+    require_labels = config.mode in LABELLED_MODES
     pipeline_version = int(getattr(config, "data_pipeline_version", 1) or 1)
     cv_folds = int(safe_getattr(config, "cv_folds", 0) or 0)
     cv = (cv_folds, int(safe_getattr(config, "cv_fold", 0) or 0)) if cv_folds > 0 else None
@@ -144,7 +154,7 @@ def _prepare_data_if_needed(config: DictConfig):
         from tomocpt.labels.multiclass import class_table_from_config
 
         if not require_labels:
-            raise ValueError("train.data_pipeline_version=2 supports mode=picking only")
+            raise ValueError("train.data_pipeline_version=2 supports the modes picking and embedding only")
         chunk_kwargs.update(
             pipeline_version=2,
             scale_cfg=config.scale,
@@ -191,7 +201,7 @@ def resolve_sampling(config) -> str:
     if sampling != "auto":
         return sampling
     resolved = "chunks"
-    if (config.mode == TrainingModes.picking and int(getattr(config, "data_pipeline_version", 1) or 1) == 2):
+    if (config.mode in LABELLED_MODES and int(getattr(config, "data_pipeline_version", 1) or 1) == 2):
         resolved = "on_the_fly"
         chunks_dir = safe_getattr(config, "chunks_dir", None)
         # an existing prepared dir, or the chunk pool of a k-fold CV (training.cv), decides
@@ -211,7 +221,7 @@ def _fourier_auto_applies(config) -> bool:
     """True when ``resolve_fourier_augmentation`` turns the Fourier degradation on for ``config``."""
     aug = safe_getattr(config, "augmentation", None)
     return (aug is not None and bool(safe_getattr(aug, "fourier_auto", True))
-            and config.mode == TrainingModes.picking
+            and config.mode in LABELLED_MODES
             and int(getattr(config, "data_pipeline_version", 1) or 1) == 2)
 
 
@@ -330,6 +340,11 @@ def _is_ssl_v2_checkpoint(checkpoint_config) -> bool:
     """True for a checkpoint written by SSL v2 (self-supervised mode, ``train.ssl.version = 2``)."""
     return (checkpoint_config.train.mode == TrainingModes.selfSupervised
             and _ssl_version(checkpoint_config.train) == 2)
+
+
+def _is_embedding_checkpoint(checkpoint_config) -> bool:
+    """True for a checkpoint of shape-embedding pre-training (Gate 11)."""
+    return checkpoint_config.train.mode == TrainingModes.embedding
 
 
 def _train_continue_kwargs(checkpoint_path: str, is_resuming: bool) -> dict:
@@ -454,17 +469,20 @@ def _fine_tune_into_v2(checkpoint_path, lr, state_dict, constants_dict, checkpoi
 
 def _init_contrastive_head_from_ssl(model, state_dict) -> bool:
     """Gate 7: copy an SSL v2 checkpoint's dense head (``dense_head.*``) into the picker's
-    contrastive head when ``train.discriminative.init_from_ssl`` and the shapes match."""
+    contrastive head when ``train.discriminative.init_from_ssl`` and the shapes match. A
+    shape-embedding checkpoint (Gate 11) holds that head as ``contrastive_head.*``."""
     head = getattr(model, "contrastive_head", None)
     if head is None or not bool(model._disc("init_from_ssl", True)):
         return False
-    src = {k[len("dense_head."):]: v for k, v in state_dict.items() if k.startswith("dense_head.")}
+    prefix = next((p for p in ("dense_head.", "contrastive_head.") if any(k.startswith(p) for k in state_dict)),
+                  "dense_head.")
+    src = {k[len(prefix):]: v for k, v in state_dict.items() if k.startswith(prefix)}
     own = head.state_dict()
     if not src or set(src) != set(own) or any(tuple(src[k].shape) != tuple(own[k].shape) for k in own):
-        logging.info("Contrastive head starts fresh: the source checkpoint has no matching SSL dense head.")
+        logging.info("Contrastive head starts fresh: the source checkpoint has no matching pre-trained head.")
         return False
     head.load_state_dict(src)
-    logging.info("Contrastive head initialised from the SSL v2 dense head.")
+    logging.info("Contrastive head initialised from the pre-trained dense head.")
     return True
 
 
@@ -560,6 +578,8 @@ def _build_model(config: DictConfig):
         if checkpoint_path:
             state_dict, constants_dict, checkpoint_config = _load_checkpoint_config(checkpoint_path)
             from_picking = checkpoint_config.train.mode == TrainingModes.picking
+            if is_resuming and _is_embedding_checkpoint(checkpoint_config):
+                raise ValueError(f"{checkpoint_path} is a shape-embedding checkpoint: use fine_tune_from to train a picker")
             if is_resuming and from_picking:
                 _check_resume_architecture(checkpoint_config)
             # The picking model a fine-tune builds: from the checkpoint's config with the
@@ -571,6 +591,7 @@ def _build_model(config: DictConfig):
                 # Self-supervised branch: an SSL v2 network is scale-conditioned, so it always
                 # goes through the explicit weight transfer (heads dropped, cond kept or dropped).
                 or _is_ssl_v2_checkpoint(checkpoint_config)
+                or _is_embedding_checkpoint(checkpoint_config)
             )
 
         if checkpoint_path and use_v2_fine_tune:
@@ -603,6 +624,18 @@ def _build_model(config: DictConfig):
         else:
             logging.info("Initializing new BasePickingModel from scratch.")
             model = BasePickingModel(train_continue=None, lr=lr)
+
+    elif config.mode == TrainingModes.embedding:
+        if checkpoint_path:
+            if not _is_embedding_checkpoint(_load_checkpoint_config(checkpoint_path)[2]):
+                raise ValueError(f"train.mode=embedding continues shape-embedding checkpoints only, not {checkpoint_path}")
+            logging.info(f"Loading shape-embedding model from: {checkpoint_path}")
+            model = EmbeddingPretrainModel.load_from_checkpoint(
+                checkpoint_path, lr=lr, **_train_continue_kwargs(checkpoint_path, is_resuming)
+            )
+        else:
+            logging.info("Initializing new EmbeddingPretrainModel from scratch.")
+            model = EmbeddingPretrainModel(lr=lr)
 
     elif config.mode == TrainingModes.selfSupervised:
         # Logic for self-supervised mode
@@ -677,7 +710,7 @@ def _setup_callbacks(
             plateau_patience=int(safe_getattr(config, "swa_plateau_patience", 5)),
             plateau_rel_delta=float(safe_getattr(config, "swa_plateau_rel_delta", 1e-3))))
     callbacks.append(LRVerificationCallback())
-    if config.mode == TrainingModes.picking and config.use_gpus:
+    if config.mode in LABELLED_MODES and config.use_gpus:
         # Gate 8 (human decision 14 Nov 2026): Swin checkpointing off when memory allows
         from tomocpt.training.swin_memory import SwinCheckpointAuto
 
@@ -687,7 +720,7 @@ def _setup_callbacks(
             chunk_size=int(safe_getattr(config, "CHUNK_SIZE", 64)),
             precision=str(getattr(prec, "value", prec)), batch_size=int(config.batch_size)))
     n_snap = int(safe_getattr(config, "snapshot_chunks", 0))
-    if n_snap > 0 and int(safe_getattr(config, "data_pipeline_version", 1)) == 2:
+    if n_snap > 0 and config.mode == TrainingModes.picking and int(safe_getattr(config, "data_pipeline_version", 1)) == 2:
         from tomocpt.training.snapshots import VolumeSnapshots
 
         callbacks.append(VolumeSnapshots(n_snap))

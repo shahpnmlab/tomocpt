@@ -35,4 +35,17 @@ class EmbeddingPretrainConfig:
     structure_negatives: Annotated[
         int, typer.Option(help="Negatives per batch on filaments and in prepData.negative_masks")
     ] = 64
+    embed_dim: Annotated[int, typer.Option(help="Size of the shape embedding (the picker's train.discriminative.embed_dim "
+                                                "must be equal for the head to be transferred)")] = 64
+    temperature: Annotated[float, typer.Option(help="Temperature of the supervised contrastive loss")] = 0.1
+    bank_size: Annotated[int, typer.Option(help="Memory bank: positive embeddings kept per species")] = 256
+    bank_max_age: Annotated[int, typer.Option(help="Memory bank: entries older than this many steps are not used (0 = no limit)")] = 2000
+    ring_weight: Annotated[
+        float, typer.Option(help="Weight of the ring negatives in the contrastive denominator (0 = none)")
+    ] = 1.0
+    proxy_weight: Annotated[float, typer.Option(help="Weight of the species-proxy cross-entropy (0 = off)")] = 0.5
+    proxy_scale: Annotated[float, typer.Option(help="Scale of the cosine logits of the species proxies")] = 10.0
+    objectness_weight: Annotated[
+        float, typer.Option(help="Weight of the class-agnostic particle heatmap (trains the last decoder stage)")
+    ] = 1.0
     val_samples: Annotated[int, typer.Option(help="Fixed validation crops (all species, held-out ones included)")] = 2048

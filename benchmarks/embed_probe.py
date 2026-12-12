@@ -3,7 +3,8 @@ picking, E2 species organisation and E5 CZII, on dense stride-2 embedding maps. 
 
 Arms (``--arms``):
 
-* ``model``: the checkpoint (``--ckpt``), a pipeline-v2 picker with a contrastive head;
+* ``model``: the checkpoint (``--ckpt``), a pipeline-v2 picker with a contrastive head or a shape-embedding
+  pre-training checkpoint (Gate 11);
 * ``random``: the same architecture with untrained weights;
 * ``oracle``: embeddings painted from the ground truth (one random unit vector per species, a Gaussian
   around each centre). It checks the coordinate chain and gives the ceiling of stride-2 localisation.
@@ -22,6 +23,8 @@ Usage (from the repository root)::
     python benchmarks/embed_probe.py --ckpt <picker.ckpt> --dataset ds10490 [--n_ref 10 --n_cal 10 --n_test 20]
     python benchmarks/embed_probe.py --ckpt <picker.ckpt> --dataset czii
     python benchmarks/embed_probe.py --ckpt <picker.ckpt> --dataset ds10490 --n_ref 1 --n_cal 1 --n_test 1 --arms oracle
+
+``--heldout <json>`` (``{"heldout": [class numbers]}``) adds the means over held-out and over training species.
 
 Output: ``<out>/report.json`` and ``report.md``.
 """
@@ -82,15 +85,17 @@ class PickerEmbedder(Embedder):
     """``decoder2`` and contrastive-head features of a picker (trained or untrained weights)."""
 
     def __init__(self, ckpt: Path, device: torch.device, untrained: bool = False, seed: int = 0):
+        from tomocpt.networks.embeddingModel import EmbeddingPretrainModel
         from tomocpt.networks.inference import InferenceModel
 
         with isolated_main_config():
+            raw = torch.load(str(ckpt), map_location="cpu", weights_only=False)["hyper_parameters"]
+            cls = EmbeddingPretrainModel if raw["config"].train.mode == "embedding" else InferenceModel
             if untrained:
-                raw = torch.load(str(ckpt), map_location="cpu", weights_only=False)["hyper_parameters"]
                 torch.manual_seed(seed)
-                m = InferenceModel(lr=1e-3, config=raw["config"], constants_dict=raw.get("constants_dict"))
+                m = cls(lr=1e-3, config=raw["config"], constants_dict=raw.get("constants_dict"))
             else:
-                m = InferenceModel.load_from_checkpoint(str(ckpt), map_location="cpu", strict=True)
+                m = cls.load_from_checkpoint(str(ckpt), map_location="cpu", strict=True)
         if m.contrastive_head is None:
             raise ValueError(f"{ckpt} has no contrastive head")
         self.device = device
@@ -476,9 +481,10 @@ def load_dataset(args):
     return (species, species, runs, [(r[3:], r[1:3], r[:1]) for r in rot], [(r[1:], r[:1]) for r in rot])
 
 
-def summarise(per_species: Dict, ks: Sequence[int]) -> Dict:
-    """Macro means over the species that have a reference at every k (so the columns are comparable)."""
-    common = [c for c, v in per_species.items() if all(k in v for k in ks)]
+def summarise(per_species: Dict, ks: Sequence[int], only=None) -> Dict:
+    """Macro means over the species (of the set ``only``) that have a reference at every k (so the columns are
+    comparable)."""
+    common = [c for c, v in per_species.items() if all(k in v for k in ks) and (only is None or c in only)]
     return {"n_species": len(common),
             **{f"k{k}": {m: float(np.mean([per_species[c][k][m] for c in common]))
                          for m in ("f1", "f4", "precision", "recall", "f1_oracle_thr")} for k in ks if common}}
@@ -497,6 +503,17 @@ def render_markdown(rep: Dict) -> str:
                 if r:
                     lines.append(f"| {arm} | {feat} | {k} | {f['picking_summary']['n_species']} | {r['f1']:.3f} | {r['f4']:.3f} | "
                                  f"{r['precision']:.3f} | {r['recall']:.3f} | {r['f1_oracle_thr']:.3f} |")
+    if any("heldout" in f for a in rep["arms"].values() for f in a.values()):
+        lines += ["", "## Held-out against training species", "",
+                  "| arm | feature | k | held-out F1 | training F1 | ratio | 5-NN held-out | 5-NN training |", "|---|---|---|---|---|---|---|---|"]
+        for arm, a in rep["arms"].items():
+            for feat, f in a.items():
+                h, t = f["heldout"], f["training"]
+                for k in s["ks"]:
+                    if f"k{k}" in h and f"k{k}" in t:
+                        hf, tf = h[f"k{k}"]["f1"], t[f"k{k}"]["f1"]
+                        lines.append(f"| {arm} | {feat} | {k} | {hf:.3f} ({h['n_species']}) | {tf:.3f} ({t['n_species']}) | "
+                                     f"{hf / max(tf, 1e-9):.2f} | {h['knn5']:.3f} | {t['knn5']:.3f} |")
     lines += ["", "## Species organisation at true centres (balanced accuracy, split by run)", "",
               "| arm | feature | A/px | species | chance | 5-NN | linear | k-means AMI | eff. rank | mean cosine |",
               "|---|---|---|---|---|---|---|---|---|---|"]
@@ -518,6 +535,7 @@ def main(argv=None) -> None:
     p.add_argument("--tomo_dir", type=Path, default=None)
     p.add_argument("--star", type=Path, default=None)
     p.add_argument("--split", type=Path, default=REPO / "benchmarks/out/boss_20261122/split.json")
+    p.add_argument("--heldout", type=Path, default=None)
     p.add_argument("--n_ref", type=int, default=10)
     p.add_argument("--n_cal", type=int, default=10)
     p.add_argument("--n_test", type=int, default=20)
@@ -537,6 +555,7 @@ def main(argv=None) -> None:
         raw = torch.load(str(args.ckpt), map_location="cpu", weights_only=False)["hyper_parameters"]["config"]
     band = (float(raw.train.scale.band_min_vox), float(raw.train.scale.band_max_vox))
     species, table, runs, splits, folds = load_dataset(args)
+    held = set(json.loads(args.heldout.read_text())["heldout"]) if args.heldout else None
     levels = plan_levels(read_apix(next(iter(runs.values())).path), table, *band)
     _log(f"{args.dataset}: {len(species)} species, {len(runs)} runs, levels "
          + ", ".join(f"{lv.apix_work:.2f} A/px ({len(lv.assigned)} classes)" for lv in levels))
@@ -559,6 +578,10 @@ def main(argv=None) -> None:
             org = probe.organisation(feat, folds)
             pick = probe.picking(feat, splits)
             res[feat] = {"organisation": org, "picking_summary": summarise(pick, ks), "picking": pick}
+            if held is not None:
+                for tag, only in (("heldout", held), ("training", {s.number for s in species} - held)):
+                    knn = [v for lv in org["levels"] for c, v in lv["knn5_per_species"].items() if c in only]
+                    res[feat][tag] = {**summarise(pick, ks, only), "knn5": float(np.mean(knn)) if knn else float("nan")}
             _log(f"{arm}/{feat}: {json.dumps(res[feat]['picking_summary'])}")
         report["arms"][arm] = res
         report["settings"][f"{arm}_seconds"] = time.time() - t0

@@ -61,6 +61,12 @@ def train(config: DictConfig = None):
         data = SSLPairData(chunks_dir=config.chunks_dir, batch_size=config.batch_size,
                            workers_for_data=config.n_cpus_for_dataloading, ssl_cfg=ssl_cfg,
                            persistent_workers=config.use_gpus)
+    elif config.mode == "embedding":  # Gate 11
+        from tomocpt.dataManager.instance_sampler import EmbeddingData
+
+        data = EmbeddingData(config.chunks_dir, config.batch_size, config.n_cpus_for_dataloading,
+                             augmentation=config.augmentation, scale_cfg=config.scale, embedding=config.embedding,
+                             otf=config.otf, pin_memory=bool(config.use_gpus))
     else:
         data_cls, extra = Data, {}
         if str(getattr(config, "sampling", "chunks")) == "on_the_fly":  # Gate 8c
@@ -82,6 +88,8 @@ def train(config: DictConfig = None):
             **extra,
         )
     data.setup()
+    if config.mode == "embedding" and data.heldout.tolist() != model.heldout.tolist():
+        raise ValueError("train.embedding.heldout_species differs from the held-out species of the checkpoint")
 
     # 4. Set up callbacks
     callbacks = _setup_callbacks(config, model, checkpointer)

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import List, Optional, Sequence, Union
 
 import numpy as np
+import torch
 from pytorch_lightning.utilities.rank_zero import rank_zero_info
 
 from tomocpt.dataManager.otf import CropDescriptorDataset, CropSampler, OnTheFlyData, _rank_world, _seed_of
@@ -157,7 +158,8 @@ class EmbeddingData(OnTheFlyData):
     """LightningDataModule of shape-embedding pre-training on a pipeline-v2 tomogram store.
 
     Batches hold ``input_data``, ``points`` / ``segments`` (the objects of every crop after augmentation),
-    ``class_available``, ``class_d_vox``, ``apix_work``, ``dataset_id`` and, with masks, ``negative_mask``.
+    ``class_available``, ``class_d_vox``, ``apix_work``, ``dataset_id``, ``tomogram`` (an index, equal for every
+    voxel size of a tomogram) and, with masks, ``negative_mask``.
     ``heldout`` is a bool mask over the class table. Validation crops are fixed and cover every species."""
 
     def __init__(self, data_dir, batch_size: int, workers_for_data: int, augmentation=None, scale_cfg=None,
@@ -212,6 +214,16 @@ class EmbeddingData(OnTheFlyData):
                        f"store entries, {len(used)} training species ({int(self.heldout.sum())} held out), "
                        f"{self.samples_per_epoch} crops per epoch, {used.min() * self.samples_per_epoch:.0f} to "
                        f"{used.max() * self.samples_per_epoch:.0f} draws per species, {len(self.val_crops)} validation crops")
+
+    def on_after_batch_transfer(self, batch, dataloader_idx: int):
+        if not (isinstance(batch, dict) and "store_index" in batch):
+            return batch
+        stores = self.stores_train if bool(batch["otf_train"].reshape(-1)[0]) else self.stores_val
+        names = sorted({(s.meta.dataset_id, s.meta.tomo_name) for s in stores})
+        ids = [names.index((stores[i].meta.dataset_id, stores[i].meta.tomo_name)) for i in batch["store_index"].tolist()]
+        out = super().on_after_batch_transfer(batch, dataloader_idx)
+        out["tomogram"] = torch.tensor(ids, dtype=torch.int64, device=out["input_data"].device)
+        return out
 
     def train_sampler(self) -> CropSampler:
         return InstanceCropSampler(self.stores_train, self.train_index, self.train_probs, self.samples_per_epoch,

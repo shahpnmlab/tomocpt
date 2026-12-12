@@ -47,3 +47,61 @@ def write_stores(root: Path, n_tomos: int = 2, seed: int = 0):
             out.append(write_entry(root, f"T{t}", level, apix, pts, cls, shape,
                                    [level == 0] + [True] * (C - 1), seed=10 * t + level))
     return out
+
+
+# ------------------------------------------------------------------------------------------ 11b
+def write_layout(root: Path, n_train: int = 2, n_val: int = 2):
+    """A picking-style tomogram store directory (manifest, done file) and a held-out JSON. Returns the JSON path."""
+    import json
+
+    from tomocpt.dataManager.chunking import get_chunking_name_done
+    from tomocpt.dataManager.metadata import write_chunk_layout
+    from tomocpt.labels.multiclass import ClassSpec, class_table_to_json
+
+    root = Path(root)
+    write_stores(root / "train", n_train, seed=0)
+    write_stores(root / "val", n_val, seed=5)
+    table = [ClassSpec(r.number, r.name, r.diameter_ang, r.kind) for r in TABLE]
+    write_chunk_layout(root, {"pipeline_version": 2, "storage": "tomogram", "chunk_size": 64, "chunk_stride": 32,
+                              "class_table": class_table_to_json(table)})
+    Path(get_chunking_name_done(str(root), require_labels=True)).write_text("done")
+    held = root / "heldout.json"
+    held.write_text(json.dumps({"heldout": [HELDOUT + 1]}))
+    return held
+
+
+def config(tmp_path, held, mode="embedding"):
+    """Tiny CPU config of an embedding (or picking) run on the store of :func:`write_layout`."""
+    from tomocpt.defaultConfigs.train_config import RotationMode, TrainingModes
+    from utils.tiny import tiny_main_config
+
+    cfg = tiny_main_config(tmp_path)
+    cfg.prepData.multiclass = True
+    cfg.prepData.class_diameters = ",".join(f"{r.number}:{r.diameter_ang}" for r in TABLE)
+    cfg.prepData.class_names = ",".join(f"{r.number}:{r.name}" for r in TABLE)
+    cfg.prepData.filament_coords = "6:/nowhere"
+    t = cfg.train
+    t.mode = TrainingModes(mode)
+    t.data_pipeline_version = 2
+    t.network.scale_conditioning = True
+    t.augmentation.rotation_mode = RotationMode.flips
+    t.augmentation.flip_p = 0.5
+    t.weight_averaging = "none"
+    t.otf.samples_per_epoch = 4
+    t.embedding.heldout_species = str(held)
+    t.embedding.val_samples = 4
+    t.embedding.bank_size = 32
+    return cfg
+
+
+def batch(points, B=2, n=64, segments=None, seed=0):
+    """A hand-made batch as ``EmbeddingData`` gives it, at 10 A/px with every class available."""
+    import torch
+
+    g = torch.Generator().manual_seed(seed)
+    return {"input_data": torch.randn(B, 1, n, n, n, generator=g), "points": torch.as_tensor(points, dtype=torch.float32).reshape(-1, 6),
+            "segments": torch.zeros(0, 9) if segments is None else segments,
+            "class_available": torch.ones(B, C, dtype=torch.bool),
+            "class_d_vox": torch.tensor(DIAM / 10.0, dtype=torch.float32).repeat(B, 1),
+            "apix_work": torch.full((B, 1), 10.0), "dataset_id": torch.zeros(B, dtype=torch.long),
+            "tomogram": torch.arange(B)}
