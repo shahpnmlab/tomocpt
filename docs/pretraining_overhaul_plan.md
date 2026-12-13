@@ -300,6 +300,25 @@ Human acceptance (proposal): at k = 5, E1 mean F1 on held-out species is at leas
 same model's E3 F1 on train species (a small generalisation gap), and clearly above random
 init; and E4 passes the Gate 5 rule. Otherwise the mode stays opt-in.
 
+### 5.3 First DS-10490 run (12-13 Dec 2026): pass mark missed
+
+`benchmarks/out/embed_ds10490_20261212/`, 60 epochs, one seed. Reference picking, `head_c`, k = 20, macro F1:
+
+| Test | New embedding | Boss contrastive head | Pass mark |
+|---|---|---|---|
+| DS-10490, 32 held-out species | 0.112 (95 % bootstrap over species 0.06-0.17) | 0.252 (trained on them) | > 0.25 |
+| DS-10490, 71 training species | 0.152 | 0.212 | - |
+| Ratio held-out / training | 0.74 (0.36-1.35) | 1.19 | >= 0.95 |
+| CZII, 6 species | 0.203 | 0.338 | - |
+
+- The boss head saw labels of the held-out species, so only the training-species and CZII rows compare like with like.
+  The new embedding is behind on both, so generalisation is not the only problem.
+- CZII 5-NN accuracy at true centres equals the boss head's (0.826 and 0.823) while picking is much worse: there the loss is
+  in locating particles and rejecting background, not in telling species apart. On DS-10490 5-NN is lower too
+  (training species 0.373 against 0.460 at 6.8 A, for the species with k = 20 scores).
+- Held-out F1 by diameter: < 130 A 0.156, 130-170 A 0.183, 170-210 A 0.052, > 210 A 0.107. The smallest species are not
+  the worst, so size-limited signal alone does not explain the result.
+
 ---
 
 ## 6. Code plan

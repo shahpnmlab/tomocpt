@@ -264,5 +264,6 @@ Plan `docs/pretraining_overhaul_plan.md`, spec `.claude/agents/11_AGENT_SHAPE_EM
 - [x] Human approval (12 Dec 2026): held-out species `experiments/configs/ds10490_heldout_species.json`; acceptance = held-out
   F1 (k = 20) at least 0.95 x the training-species F1 and above 0.25 (the boss head's F1 on the same 32 species).
 - [x] 11b model, losses, collapse monitors, transfer into the picker (12 Dec 2026); report `.claude/reports/gate_11_report.json`.
-- [ ] 11c DS-10490 pre-training: first run started 12 Dec 2026 (`experiments/run_embed_ds10490.sh`, output
-  `benchmarks/out/embed_ds10490_20261212/`); then ablations (ring weight first).
+- [ ] 11c DS-10490 pre-training: first run 12-13 Dec 2026 (`experiments/run_embed_ds10490.sh`, output
+  `benchmarks/out/embed_ds10490_20261212/`, 60 epochs) **missed the pass mark**: held-out F1 0.112 (needs > 0.25), ratio to the
+  training species 0.74 (needs 0.95). Results in the plan, Section 5.3. Open: find the cause, then ablations.
