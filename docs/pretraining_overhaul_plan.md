@@ -319,6 +319,25 @@ init; and E4 passes the Gate 5 rule. Otherwise the mode stays opt-in.
 - Held-out F1 by diameter: < 130 A 0.156, 130-170 A 0.183, 170-210 A 0.052, > 210 A 0.107. The smallest species are not
   the worst, so size-limited signal alone does not explain the result.
 
+**Where the wrong picks land** (`benchmarks/embed_false_picks.py`, `benchmarks/out/false_picks_20261213/`; share of the accepted
+picks, macro over species; "random" = uniformly random positions):
+
+| Category | New, DS-10490 | Boss, DS-10490 | Random, DS-10490 | New, CZII | Boss, CZII |
+|---|---|---|---|---|---|
+| correct | 0.13 | 0.23 | 0.00 | 0.18 | 0.32 |
+| centre of another species (< 0.5 R) | 0.30 | 0.28 | 0.14 | 0.04 | 0.04 |
+| edge of another species (0.5-1.2 R) | 0.47 | 0.40 | 0.75 | 0.06 | 0.03 |
+| own species, off-centre or duplicate | 0.02 | 0.03 | 0.02 | 0.08 | 0.08 |
+| filament or membrane | 0.03 | 0.02 | 0.03 | no masks | no masks |
+| background | 0.06 | 0.04 | 0.07 | 0.64 | 0.53 |
+
+- DS-10490 (crowded): wrong species dominate; without them F1 would be 0.31 instead of 0.14. CZII (sparse): background dominates;
+  without it 0.38 instead of 0.20. CZII background includes membranes and unlabelled particles.
+- Off-centre picks on the right species are rare, so the ring-weight ablation has low priority.
+- The pass mark tests the embedding without fine-tuning. E4 (human go-ahead 13 Dec 2026) tests the purpose of the
+  pre-training: `benchmarks/embed_finetune.py`, CZII picker from scratch, from the embedding with the default fine-tuning rates,
+  and with `train.fine_tune_lr=uniform`; output `benchmarks/out/embed_finetune_20261213/run/`.
+
 ---
 
 ## 6. Code plan

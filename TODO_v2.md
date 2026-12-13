@@ -266,4 +266,5 @@ Plan `docs/pretraining_overhaul_plan.md`, spec `.claude/agents/11_AGENT_SHAPE_EM
 - [x] 11b model, losses, collapse monitors, transfer into the picker (12 Dec 2026); report `.claude/reports/gate_11_report.json`.
 - [ ] 11c DS-10490 pre-training: first run 12-13 Dec 2026 (`experiments/run_embed_ds10490.sh`, output
   `benchmarks/out/embed_ds10490_20261212/`, 60 epochs) **missed the pass mark**: held-out F1 0.112 (needs > 0.25), ratio to the
-  training species 0.74 (needs 0.95). Results in the plan, Section 5.3. Open: find the cause, then ablations.
+  training species 0.74 (needs 0.95). Results in the plan, Section 5.3. False picks analysed (wrong species on DS-10490, background
+  on CZII). Running: E4, CZII fine-tuning against scratch (`benchmarks/embed_finetune.py`), then ablations.

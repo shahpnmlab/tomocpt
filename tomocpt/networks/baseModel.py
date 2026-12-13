@@ -132,6 +132,10 @@ class BaseModel(pl.LightningModule):
     def _get_model_parameters_for_optimizer(self):
         # Check if we're fine-tuning based on train_continue in hparams
         is_finetuning = self.hparams.get('train_continue') is not None
+        fine_tune_lr = safe_getattr(self.hparams.config.train, "fine_tune_lr", "differential")
+        if fine_tune_lr not in ("differential", "uniform"):
+            raise ValueError(f"train.fine_tune_lr must be 'differential' or 'uniform', not {fine_tune_lr!r}")
+        is_finetuning = is_finetuning and fine_tune_lr == "differential"
 
         # If the model is a SwinUNETR model with differentiated LR method
         if hasattr(self.model, '_get_model_parameters_for_optimizer'):

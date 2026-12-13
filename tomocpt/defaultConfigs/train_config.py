@@ -354,6 +354,11 @@ class TrainConfig:
         int, typer.Option(help="Linear LR warmup over the first N optimizer steps (every param group, "
                                "after lr_scaling); 0 = off. Not with schedule_free")
     ] = 0
+    # Gate 11c: not a CLI flag
+    fine_tune_lr: Annotated[
+        str, typer.Option(help="Learning rates of a fine-tuning run: 'differential' (Swin backbone x0.01, encoder x0.1, "
+                               "rest x1) or 'uniform' (x1 everywhere)")
+    ] = "differential"
     snapshot_chunks: Annotated[
         int, typer.Option(help="Pipeline v2: chunks per class and split (train, val) predicted after every validation "
                                "and saved as volumes in <log_dir>/snapshots for scripts/train_dashboard.py; 0 = off")

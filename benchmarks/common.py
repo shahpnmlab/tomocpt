@@ -74,6 +74,8 @@ class TrainSettings:
     swin: Dict[str, object] = field(default_factory=dict)
     #: ``train.particles.class_head`` of pipeline-v2 pickers (Gate 3d): ``sigmoid`` or ``softmax``.
     class_head: str = "sigmoid"
+    #: Further ``train`` settings (nested dictionaries are merged).
+    extra: Dict[str, object] = field(default_factory=dict)
 
 
 def _log(msg: str) -> None:
@@ -124,6 +126,8 @@ def _train_section(work: Path, settings: TrainSettings, pipeline_version: int,
             train["particles"] = {"class_head": settings.class_head}
     if fine_tune_from is not None:
         train["fine_tune_from"] = str(fine_tune_from)
+    for k, v in settings.extra.items():
+        train[k] = {**train.get(k, {}), **v} if isinstance(v, dict) else v
     return train
 
 

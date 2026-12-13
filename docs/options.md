@@ -93,6 +93,7 @@ Paths used by several commands; `training_data_dir` and `chunks_dir` are also th
 | `train.lr_scaling` | advanced | str | `none` | Scale lr with the effective batch: 'none', 'sqrt' (Adam-family rule) or 'linear' (SGD rule); EMA decay becomes decay**k |
 | `train.lr_reference_batch` | advanced | int | `16` | Effective batch size at which lr was tuned (lr_scaling reference) |
 | `train.lr_warmup_steps` | advanced | int | `0` | Linear LR warmup over the first N optimizer steps (every param group, after lr_scaling); 0 = off. Not with schedule_free |
+| `train.fine_tune_lr` | advanced | str | `differential` | Learning rates of a fine-tuning run: 'differential' (Swin backbone x0.01, encoder x0.1, rest x1) or 'uniform' (x1 everywhere) |
 | `train.snapshot_chunks` | diagnostic | int | `0` | Pipeline v2: chunks per class and split (train, val) predicted after every validation and saved as volumes in &lt;log_dir&gt;/snapshots for scripts/train_dashboard.py; 0 = off |
 | `train.swa_plateau_patience` | advanced | int | `5` | weight_averaging=swa_plateau: validations without a relative improvement before averaging starts |
 | `train.swa_plateau_rel_delta` | advanced | float | `0.001` | weight_averaging=swa_plateau: relative improvement of val_loss_smooth that counts |
