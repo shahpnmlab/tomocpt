@@ -338,6 +338,20 @@ picks, macro over species; "random" = uniformly random positions):
   pre-training: `benchmarks/embed_finetune.py`, CZII picker from scratch, from the embedding with the default fine-tuning rates,
   and with `train.fine_tune_lr=uniform`; output `benchmarks/out/embed_finetune_20261213/run/`.
 
+### 5.4 E4, first result (13 Dec 2026): small gain, one training run per arm
+
+CZII picker, 2 training tomograms + 1 validation (TS_73_6, TS_86_3, TS_99_9), calibrated thresholds, macro F-beta (beta 4).
+TS_6_4 and TS_6_6, unused by the training, were scored afterwards (`embed_finetune_20261213/extra_test/`).
+
+| Arm | TS_5_4 + TS_69_2 | TS_6_4 + TS_6_6 | All four | False picks / tomogram (four) | Best val_loss |
+|---|---|---|---|---|---|
+| scratch | 0.644 | 0.607 | 0.623 | 365 | 0.01134 |
+| pre-trained, differential rates | 0.675 | 0.652 | 0.662 (+0.039) | 283 | 0.01105 |
+| pre-trained, uniform rates | 0.653 | 0.681 | 0.666 (+0.043) | 297 | 0.01065 |
+
+Both gains exceed the bar of 0.03 on four tomograms, but the two pre-trained arms swap order between the test pairs and
+each arm was trained once: more seeds are needed before a decision. False picks stay high in every arm.
+
 ---
 
 ## 6. Code plan
