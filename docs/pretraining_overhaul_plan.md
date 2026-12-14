@@ -372,6 +372,19 @@ Gate 9b) and the contrastive loss did not help on CZII (0.729 against 0.741, Gat
 Noise: in the one run checked (`sample_10`) the portal's "filtered" DS-10490 tomogram has nearly the spectrum of the noisy
 one; 12 % of its power coarser than 20 A lies at 40-100 A, against 41 % in CZII. The portal also has a denoised version.
 
+**Embedding head in use, seed 0** (14 Dec 2026, `run_head/`): no clear effect. `scratch_head` 0.627 (scratch 0.644),
+`pretrained_head` 0.700 (pre-trained 0.675); false picks per tomogram 293 (348) and 255 (262). Both differences are smaller
+than the spread between seeds; one seed only.
+
+**Peak shape** (14 Dec 2026; seeds 0-2, scratch and pre-trained, picks matched to labels on the two test tomograms). The
+predicted peaks have lost the target's sharp core: at 0.3 R the target is at 0.43 of its centre value, the predictions at
+0.58-0.76, about one Gaussian. "The target, blurred by a Gaussian position error, times a confidence A" fits the mean
+profiles (rms 1-2 % of the peak) with A near 1 (0.95-1.3) and a blur of 1.2 voxels (apo-ferritin) to 2.2-2.7 (ribosome).
+A and the blur are fitted together, so A is approximate. Low scores on real particles are thus mostly position uncertainty.
+Every species' picks sit off the labels by the known CZII offset (about -0.4, -0.5, -1.6 voxels in x, y, z), which random
+flips turn into blur (TODO 3b.1b, parked). False picks have nearly the same shape, slightly narrower: shape alone does not
+separate them.
+
 ---
 
 ## 6. Code plan

@@ -269,7 +269,8 @@ Plan `docs/pretraining_overhaul_plan.md`, spec `.claude/agents/11_AGENT_SHAPE_EM
   training species 0.74 (needs 0.95). Results in the plan, Section 5.3. False picks analysed (wrong species on DS-10490, background
   on CZII). E4 first seed (`benchmarks/embed_finetune.py`): +0.04 F-beta over scratch with 2 training
   tomograms, about 20 % fewer false picks (plan, Section 5.4). Seeds 0-2 (14 Dec): 0.619 -> 0.706 on the two test
-  tomograms, positive in every seed. Open: embedding-head arms (running), 1 and all training tomograms, then ablations.
+  tomograms, positive in every seed. Embedding-head arms, seed 0: no clear effect
+  (0.627 scratch, 0.700 pre-trained). Open: 1 and all training tomograms, then ablations.
 - [ ] 11d hard negatives (human go-ahead 14 Dec 2026): `train.embedding.hard_negative_pool` (default 1 = random draws, as before).
   With 16, half of the ring / background / structure negatives are the candidates closest to a species centroid of the memory
   bank; the species of a touching object do not count. Other species need no mining: the bank holds them all. Comparison queued:
