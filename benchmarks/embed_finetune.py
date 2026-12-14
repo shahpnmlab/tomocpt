@@ -4,9 +4,12 @@ The CZII picker (pipeline v2, scale-conditioned, softmax head) is trained with t
 
 * ``scratch``: random weights;
 * ``pretrained``: the embedding checkpoint, default fine-tuning rates (Swin x0.01, encoder x0.1);
-* ``pretrained_uniform``: the same checkpoint, full learning rate everywhere (``train.fine_tune_lr=uniform``).
+* ``pretrained_uniform``: the same checkpoint, full learning rate everywhere (``train.fine_tune_lr=uniform``);
+* ``scratch_head``, ``pretrained_head``: the first two with the boss picker's embedding head in use (contrastive loss
+  with hard negatives, embedding cross-entropy, prototype residual). ``pretrained_head`` also starts from the
+  checkpoint's embedding head; its width must be ``HEAD["embed_dim"]``.
 
-Only the network weights transfer; the picker has no contrastive loss here, so its arms differ in nothing else.
+In the first three arms only the network weights transfer and the picker has no embedding head.
 ``n`` training tomograms and one validation tomogram are drawn per seed, as in ``benchmarks/ssl_finetune.py``.
 Training itself is not seeded, so single runs of one arm differ.
 
@@ -34,7 +37,11 @@ from benchmarks.czii_multiclass import split_by_tomogram  # noqa: E402
 from benchmarks.ssl_common import subset_trainset, tomogram_stems  # noqa: E402
 from benchmarks.ssl_probe import DEFAULT_DIAMETERS, DEFAULT_NAMES, parse_classes  # noqa: E402
 
-ARMS = {"scratch": (False, {}), "pretrained": (True, {}), "pretrained_uniform": (True, {"fine_tune_lr": "uniform"})}
+# The boss run's embedding settings (experiments/run_boss_ds10490.sh); the ramp follows the shorter LR warmup here.
+HEAD = {"contrastive_weight": 0.1, "contrastive_warmup_steps": 256, "bank_max_age": 5000, "embed_dim": 128,
+        "embed_ce_weight": 0.1, "prototype_head": True}
+ARMS = {"scratch": (False, {}), "pretrained": (True, {}), "pretrained_uniform": (True, {"fine_tune_lr": "uniform"}),
+        "scratch_head": (False, {"discriminative": HEAD}), "pretrained_head": (True, {"discriminative": HEAD})}
 MODES = ("global_0.3", "calibrated")
 
 
@@ -74,7 +81,7 @@ def main(argv=None) -> None:
     p.add_argument("--test_tomos", default="TS_5_4,TS_69_2")
     p.add_argument("--n_train", default="2")
     p.add_argument("--seeds", default="0")
-    p.add_argument("--arms", default=",".join(ARMS))
+    p.add_argument("--arms", default="scratch,pretrained,pretrained_uniform", help=f"Any of {', '.join(ARMS)}")
     p.add_argument("--epochs", type=int, default=60)
     p.add_argument("--batch_size", type=int, default=16)
     p.add_argument("--samples", type=int, default=2048, help="Training crops per epoch")

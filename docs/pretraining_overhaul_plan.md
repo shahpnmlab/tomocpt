@@ -352,6 +352,13 @@ TS_6_4 and TS_6_6, unused by the training, were scored afterwards (`embed_finetu
 Both gains exceed the bar of 0.03 on four tomograms, but the two pre-trained arms swap order between the test pairs and
 each arm was trained once: more seeds are needed before a decision. False picks stay high in every arm.
 
+Follow-ups (started / queued 14 Dec 2026): seeds 1 and 2 for scratch and pre-trained (`run_seeds12/`); then seed 0 with the
+embedding head in use, `scratch_head` and `pretrained_head` (`run_head/`), because the first arms dropped the head. Prior
+evidence is against a large effect: the head tied on DS-10490 (0.278 without, 0.279 with; fine-tunes of a trained picker,
+Gate 9b) and the contrastive loss did not help on CZII (0.729 against 0.741, Gate 7). Neither started from a pre-trained head.
+Noise: in the one run checked (`sample_10`) the portal's "filtered" DS-10490 tomogram has nearly the spectrum of the noisy
+one; 12 % of its power coarser than 20 A lies at 40-100 A, against 41 % in CZII. The portal also has a denoised version.
+
 ---
 
 ## 6. Code plan
