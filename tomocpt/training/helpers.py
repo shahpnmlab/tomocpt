@@ -719,6 +719,14 @@ def _setup_callbacks(
             feature_size=int(safe_getattr(config.network.SwinUNETR, "feature_size", 36)),
             chunk_size=int(safe_getattr(config, "CHUNK_SIZE", 64)),
             precision=str(getattr(prec, "value", prec)), batch_size=int(config.batch_size)))
+    if bool(safe_getattr(config, "label_registration", False)):  # Gate 12
+        from tomocpt.training.label_registration import LabelRegistration
+
+        if (config.mode != TrainingModes.picking or int(safe_getattr(config, "data_pipeline_version", 1)) != 2
+                or str(safe_getattr(config, "sampling", "chunks")) != "on_the_fly"):
+            raise ValueError("train.label_registration needs pipeline-v2 picking with train.sampling=on_the_fly")
+        callbacks.append(LabelRegistration(int(config.label_registration_start_epoch),
+                                           int(config.label_registration_updates)))
     n_snap = int(safe_getattr(config, "snapshot_chunks", 0))
     if n_snap > 0 and config.mode == TrainingModes.picking and int(safe_getattr(config, "data_pipeline_version", 1)) == 2:
         from tomocpt.training.snapshots import VolumeSnapshots

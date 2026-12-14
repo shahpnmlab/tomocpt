@@ -9,6 +9,8 @@ The CZII picker (pipeline v2, scale-conditioned, softmax head) is trained with t
   with hard negatives, embedding cross-entropy, prototype residual). ``pretrained_head`` also starts from the
   checkpoint's embedding head; its width must be ``HEAD["embed_dim"]``.
 
+* ``scratch_reg``, ``pretrained_reg``: the first two with ``train.label_registration`` (Gate 12).
+
 In the first three arms only the network weights transfer and the picker has no embedding head.
 ``n`` training tomograms and one validation tomogram are drawn per seed, as in ``benchmarks/ssl_finetune.py``.
 Training itself is not seeded, so single runs of one arm differ.
@@ -41,7 +43,8 @@ from benchmarks.ssl_probe import DEFAULT_DIAMETERS, DEFAULT_NAMES, parse_classes
 HEAD = {"contrastive_weight": 0.1, "contrastive_warmup_steps": 256, "bank_max_age": 5000, "embed_dim": 128,
         "embed_ce_weight": 0.1, "prototype_head": True}
 ARMS = {"scratch": (False, {}), "pretrained": (True, {}), "pretrained_uniform": (True, {"fine_tune_lr": "uniform"}),
-        "scratch_head": (False, {"discriminative": HEAD}), "pretrained_head": (True, {"discriminative": HEAD})}
+        "scratch_head": (False, {"discriminative": HEAD}), "pretrained_head": (True, {"discriminative": HEAD}),
+        "scratch_reg": (False, {"label_registration": True}), "pretrained_reg": (True, {"label_registration": True})}
 MODES = ("global_0.3", "calibrated")
 
 

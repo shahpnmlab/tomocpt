@@ -343,6 +343,16 @@ class OnTheFlyData(Data):
                        f"store entries, {len(self.train_index)} candidates, {self.samples_per_epoch} crops per epoch "
                        f"(grid expectation {expected:.1f}), {len(self.val_crops)} fixed validation crops")
 
+    def set_label_shifts(self, shifts: dict) -> None:
+        """Gate 12: ``{dataset_id: (z, y, x) in A}`` added to the labels of the training and validation targets."""
+        for s in [*self.stores_train, *self.stores_val]:
+            v = torch.tensor([float(a) for a in shifts.get(int(s.meta.dataset_id), (0.0, 0.0, 0.0))],
+                             dtype=torch.float32) / float(s.meta.apix_work)
+            if s.label_shift is None:
+                s.label_shift = v.share_memory_()
+            else:
+                s.label_shift.copy_(v)
+
     def train_sampler(self) -> CropSampler:
         return CropSampler(self.train_index, self.train_weights, self.samples_per_epoch, seed=int(self.otf.seed),
                            jitter=bool(self.otf.jitter), stride=self.chunk_stride,

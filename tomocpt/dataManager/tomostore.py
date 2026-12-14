@@ -67,6 +67,9 @@ class TomogramStore:
     points: np.ndarray
     segments: Optional[np.ndarray]
     has_negative_mask: bool
+    #: Gate 12: correction (z, y, x, working voxels) added to the points of every crop. ``None`` = none; in use it is a
+    #: tensor in shared memory, so loader workers that already run see a later change.
+    label_shift: Optional["torch.Tensor"] = field(default=None, repr=False)
     _vol: Optional[np.ndarray] = field(default=None, repr=False)
     _neg: Optional[np.ndarray] = field(default=None, repr=False)
 
@@ -109,6 +112,8 @@ class TomogramStore:
         if not len(pts):
             return np.zeros((0, 5), np.float32)
         local = pts[:, :3] - np.asarray(corner, dtype=np.float32)
+        if self.label_shift is not None:
+            local = local + self.label_shift.numpy()
         r = (pts[:, 4].astype(np.float64) / 2.0)[:, None]
         sel = np.all((local >= -r) & (local < n + r), axis=1)
         return np.concatenate([local[sel], pts[sel, 3:5]], axis=1).astype(np.float32)

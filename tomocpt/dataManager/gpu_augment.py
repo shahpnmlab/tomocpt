@@ -668,7 +668,11 @@ class GpuAugment:
             p = r["pts"]
             mp = None
             if len(p):
-                q = c + (p[:, :3] - off_d) @ Ai_d.T + margin
+                xyz = p[:, :3]
+                ls = getattr(self.stores[k], "label_shift", None)
+                if ls is not None:  # Gate 12
+                    xyz = xyz + ls.to(device=device, dtype=xyz.dtype)
+                q = c + (xyz - off_d) @ Ai_d.T + margin
                 dv = p[:, 4:5] * scale_d
                 Rr = dv / 2.0
                 lim = n + 2 * margin

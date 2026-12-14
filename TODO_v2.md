@@ -97,6 +97,13 @@ LR recipe; expectation: clears +0.02 over 0.741 by training longer.
       PARKED 14 Nov 2026 (human): oracle fold 0 with labels shifted onto the image (benchmarks/out/offset_oracle_20261114)
       gave higher, narrower peaks in every class (apo-ferritin centre 0.46 -> 0.69) and weighted F4 0.783 -> 0.818
       (single fold, noisy). General fix if needed later: per-dataset label registration for target rendering only.
+      REOPENED 14 Dec 2026 (human): must stay an option, also if it proves useful. Built as Gate 12 on
+      `v2-feat/label-registration`: `train.label_registration` (off by default; pipeline v2 picking, on-the-fly crops)
+      measures each dataset's offset during training (epochs 4, 6, 8) and moves the targets, never the picks, the label
+      files or the calibration. Filaments are not moved. A crop and its mirror image are both predicted, so an offset the
+      network has learned cancels. On the six E4 pickers it finds (z, y, x) = -12..-16, -4..-7, -3..-8 A, as by hand.
+      Open: does it pay? `experiments/run_label_registration.sh` (E4 recipe, seeds 0-2, scratch and pre-trained), scored
+      on the stored and on the moved labels (`benchmarks/label_offset_rescore.py`). DDP is not tested.
 - [x] 3b.2 (Gate 4e: `train.early_stop_min_delta`, `train.early_stop_patience`) Configurable early stopping: `train.early_stop_min_delta` (legacy 0.005, absolute) and
       patience; run with 1e-4 so the plateau LR halving and SWA (epoch 48 of 60) can act.
 - [x] 3b.2a (Gate 4g: `train.lr_plateau_match_early_stop`, `train.lr_plateau_patience`; human decision 5 Nov 2026)

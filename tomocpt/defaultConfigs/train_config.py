@@ -359,6 +359,17 @@ class TrainConfig:
         str, typer.Option(help="Learning rates of a fine-tuning run: 'differential' (Swin backbone x0.01, encoder x0.1, "
                                "rest x1) or 'uniform' (x1 everywhere)")
     ] = "differential"
+    # Gate 12: not CLI flags
+    label_registration: Annotated[
+        bool, typer.Option(help="Pipeline v2 picking, on-the-fly crops: measure a constant offset between each dataset's "
+                                "labels and its particles during training and correct the targets (never the picks)")
+    ] = False
+    label_registration_start_epoch: Annotated[
+        int, typer.Option(help="First epoch (0-based) at whose start the label offset is measured")
+    ] = 4
+    label_registration_updates: Annotated[
+        int, typer.Option(help="Number of label offset measurements, one every second epoch")
+    ] = 3
     snapshot_chunks: Annotated[
         int, typer.Option(help="Pipeline v2: chunks per class and split (train, val) predicted after every validation "
                                "and saved as volumes in <log_dir>/snapshots for scripts/train_dashboard.py; 0 = off")
