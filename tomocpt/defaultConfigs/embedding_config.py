@@ -35,6 +35,10 @@ class EmbeddingPretrainConfig:
     structure_negatives: Annotated[
         int, typer.Option(help="Negatives per batch on filaments and in prepData.negative_masks")
     ] = 64
+    hard_negative_pool: Annotated[
+        int, typer.Option(help="Hard negatives: this many random candidates are drawn per negative, and half of the "
+                               "negatives are the candidates that look most like a trained species (1 = all random)")
+    ] = 1
     embed_dim: Annotated[int, typer.Option(help="Size of the shape embedding (the picker's train.discriminative.embed_dim "
                                                 "must be equal for the head to be transferred)")] = 64
     temperature: Annotated[float, typer.Option(help="Temperature of the supervised contrastive loss")] = 0.1
