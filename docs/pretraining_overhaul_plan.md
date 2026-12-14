@@ -352,6 +352,19 @@ TS_6_4 and TS_6_6, unused by the training, were scored afterwards (`embed_finetu
 Both gains exceed the bar of 0.03 on four tomograms, but the two pre-trained arms swap order between the test pairs and
 each arm was trained once: more seeds are needed before a decision. False picks stay high in every arm.
 
+**Three seeds** (14 Dec 2026, `run/` and `run_seeds12/`; TS_5_4 + TS_69_2, calibrated thresholds, default fine-tuning rates):
+
+| Seed | scratch | pre-trained | gain | False picks / tomogram |
+|---|---|---|---|---|
+| 0 | 0.644 | 0.675 | +0.031 | 348 -> 262 |
+| 1 | 0.587 | 0.735 | +0.148 | 250 -> 230 |
+| 2 | 0.626 | 0.709 | +0.083 | 334 -> 277 |
+| mean | 0.619 | 0.706 | +0.087 | 311 -> 256 |
+
+The low-label half of the bar (+0.03) is met at n = 2; n = 1 and all tomograms are not tested. The test tomograms are the
+same two for every seed. Without beta-amylase (few particles, 0.00 for scratch at seed 1) the mean gain is about +0.06.
+Beta-galactosidase gains most (0.37 -> 0.61, false picks halved); thyroglobulin is slightly worse in all three seeds.
+
 Follow-ups (started / queued 14 Dec 2026): seeds 1 and 2 for scratch and pre-trained (`run_seeds12/`); then seed 0 with the
 embedding head in use, `scratch_head` and `pretrained_head` (`run_head/`), because the first arms dropped the head. Prior
 evidence is against a large effect: the head tied on DS-10490 (0.278 without, 0.279 with; fine-tunes of a trained picker,
