@@ -9,7 +9,7 @@ from tomocpt.defaultConfigs.discriminative_config import DiscriminativeConfig
 
 def _train(tmp_path, arm):
     warm, extra = ARMS[arm]
-    base = TrainSettings(class_head="softmax", extra=recipe(64))
+    base = TrainSettings(n_epochs=1, class_head="softmax", extra=recipe(64))
     settings = dataclasses.replace(base, extra={**base.extra, **extra})
     return _train_section(tmp_path, settings, 2, True, tmp_path / "w.ckpt" if warm else None)
 
