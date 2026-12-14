@@ -97,7 +97,9 @@ LR recipe; expectation: clears +0.02 over 0.741 by training longer.
       PARKED 14 Nov 2026 (human): oracle fold 0 with labels shifted onto the image (benchmarks/out/offset_oracle_20261114)
       gave higher, narrower peaks in every class (apo-ferritin centre 0.46 -> 0.69) and weighted F4 0.783 -> 0.818
       (single fold, noisy). General fix if needed later: per-dataset label registration for target rendering only.
-      REOPENED 14 Dec 2026 (human): must stay an option, also if it proves useful. Built as Gate 12 on
+      REOPENED 14 Dec 2026 (human): an option while it is tested; once it proves useful it becomes compulsory
+      (always on where it can run: pipeline-v2 picking with on-the-fly crops), on its own branch, after the pre-training
+      code and experiments are settled. Built as Gate 12 on
       `v2-feat/label-registration`: `train.label_registration` (off by default; pipeline v2 picking, on-the-fly crops)
       measures each dataset's offset during training (epochs 4, 6, 8) and moves the targets, never the picks, the label
       files or the calibration. Filaments are not moved. A crop and its mirror image are both predicted, so an offset the
