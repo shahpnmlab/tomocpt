@@ -52,4 +52,8 @@ class EmbeddingPretrainConfig:
     objectness_weight: Annotated[
         float, typer.Option(help="Weight of the class-agnostic particle heatmap (trains the last decoder stage)")
     ] = 1.0
+    species_heatmap_weight: Annotated[
+        float, typer.Option(help="Weight of the per-species heatmaps: one softmax channel per trained species after the "
+                                 "objectness channel, trained with the picking loss (0 = off, no extra channels)")
+    ] = 0.0
     val_samples: Annotated[int, typer.Option(help="Fixed validation crops (all species, held-out ones included)")] = 2048
