@@ -37,7 +37,7 @@ import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Dict, List, NamedTuple, Sequence, Tuple
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
@@ -75,6 +75,7 @@ class LevelMap(NamedTuple):
     scale: np.ndarray   # working = native * scale + offset (zyx), padding included in offset
     offset: np.ndarray
     maps: Dict[str, torch.Tensor]  # feature ("head", "dec2") -> [E, d, h, w] float16 CPU, unit length
+    peaks: Optional[Tuple[np.ndarray, np.ndarray]] = None  # objectness peaks (zyx working, score), strongest first
 
 
 # --------------------------------------------------------------------------------------
@@ -84,7 +85,8 @@ class LevelMap(NamedTuple):
 class PickerEmbedder(Embedder):
     """``decoder2`` and contrastive-head features of a picker (trained or untrained weights)."""
 
-    def __init__(self, ckpt: Path, device: torch.device, untrained: bool = False, seed: int = 0):
+    def __init__(self, ckpt: Path, device: torch.device, untrained: bool = False, seed: int = 0,
+                 objectness: bool = False):
         from tomocpt.networks.embeddingModel import EmbeddingPretrainModel
         from tomocpt.networks.inference import InferenceModel
 
@@ -100,6 +102,16 @@ class PickerEmbedder(Embedder):
             raise ValueError(f"{ckpt} has no contrastive head")
         self.device = device
         self.model = SimpleNamespace(model=m.model.to(device).eval(), dense_head=m.contrastive_head.to(device).eval())
+        self.objectness = bool(objectness) and raw["config"].train.mode == "embedding"
+
+    @torch.no_grad()
+    def features(self, x: torch.Tensor, apix: float) -> Dict[str, torch.Tensor]:
+        """With ``objectness`` (shape-embedding checkpoints) also the sigmoid of output channel 0, full resolution."""
+        if not self.objectness:
+            return super().features(x, apix)
+        net = self.model.model
+        logits, _, dec2 = net.forward_features(x, apix=torch.full((x.shape[0], 1), float(apix), device=x.device))
+        return {"decoder2": dec2, "dense_head": self.model.dense_head(dec2), "objectness": torch.sigmoid(logits[:, :1].float())}
 
 
 def working_volume(path: Path, apix_work: float, device) -> Tuple[torch.Tensor, np.ndarray, np.ndarray]:
@@ -130,9 +142,11 @@ def embed_volume(emb: Embedder, vol: torch.Tensor, apix: float, overlap: int = 3
     from tomocpt.predict.multiclass import _hann_window, grid_locations
 
     hann = _hann_window(PATCH // 2).to(vol.device)
+    hann_full = _hann_window(PATCH).to(vol.device)
     locs = grid_locations(tuple(vol.shape), PATCH, overlap)[:, :3]
     half = tuple(int(s) // 2 for s in vol.shape)
     acc: Dict[str, torch.Tensor] = {}
+    obj = wsum = None
     for s in range(0, len(locs), batch):
         chunk = locs[s:s + batch].tolist()
         x = torch.stack([vol[i:i + PATCH, j:j + PATCH, k:k + PATCH] for i, j, k in chunk])[:, None]
@@ -145,7 +159,16 @@ def embed_volume(emb: Embedder, vol: torch.Tensor, apix: float, overlap: int = 3
             for e, (i, j, k) in zip(f, chunk):
                 i, j, k = i // 2, j // 2, k // 2
                 acc[dst][:, i:i + PATCH // 2, j:j + PATCH // 2, k:k + PATCH // 2] += e * hann
-    return {n: a.div_(a.norm(dim=0, keepdim=True).clamp_min(1e-6)).half().cpu() for n, a in acc.items()}
+        if "objectness" in out:
+            if obj is None:
+                obj, wsum = torch.zeros(vol.shape, device=vol.device), torch.zeros(vol.shape, device=vol.device)
+            for o, (i, j, k) in zip(out["objectness"][:, 0].float(), chunk):
+                obj[i:i + PATCH, j:j + PATCH, k:k + PATCH] += o * hann_full
+                wsum[i:i + PATCH, j:j + PATCH, k:k + PATCH] += hann_full
+    res = {n: a.div_(a.norm(dim=0, keepdim=True).clamp_min(1e-6)).half().cpu() for n, a in acc.items()}
+    if obj is not None:
+        res["objectness"] = obj / wsum.clamp_min(1e-6)  # full resolution, on the device; turned into peaks at once
+    return res
 
 
 def oracle_maps(shape, centres: Dict[int, np.ndarray], d_vox: Dict[int, float], dim: int = 64, seed: int = 0):
@@ -190,10 +213,10 @@ def sample_at(m: torch.Tensor, pts: np.ndarray, device) -> torch.Tensor:
     return F.normalize(e[0, :, 0, 0].T, dim=1)
 
 
-def find_peaks(cos: torch.Tensor, d_vox: float) -> Tuple[np.ndarray, np.ndarray]:
+def find_peaks(cos: torch.Tensor, d_vox: float, stride: int = 2) -> Tuple[np.ndarray, np.ndarray]:
     """``(zyx working coordinates, scores)``, strongest first: maxima of a cube window (half-width 0.8 x the
-    picker's minimum spacing of one radius), with a parabola fit per axis."""
-    w = max(1, int(round(0.8 * d_vox / 4.0)))
+    picker's minimum spacing of one radius), with a parabola fit per axis. ``stride``: working voxels per map voxel."""
+    w = max(1, int(round(0.8 * d_vox / (2.0 * stride))))
     pooled = cos[None, None]
     for a in range(3):  # separable
         k = [1, 1, 1]
@@ -214,7 +237,7 @@ def find_peaks(cos: torch.Tensor, d_vox: float) -> Tuple[np.ndarray, np.ndarray]
         den = fl - 2 * val + fh
         inside = (idx[:, a] > 0) & (idx[:, a] < n - 1) & (den < -1e-8)
         shift[:, a] = torch.where(inside, 0.5 * (fl - fh) / den.clamp_max(-1e-8), shift[:, a]).clamp(-0.5, 0.5)
-    return ((idx + shift) * 2 + 0.5).cpu().numpy().astype(np.float64), val.float().cpu().numpy()
+    return ((idx + shift) * stride + (stride - 1) / 2).cpu().numpy().astype(np.float64), val.float().cpu().numpy()
 
 
 def true_positive_flags(pred: np.ndarray, truth: np.ndarray, radius: float) -> np.ndarray:
@@ -274,7 +297,11 @@ class Probe:
                     m = oracle_maps(vol.shape, pts, d, seed=self.seed)
                 else:
                     m = embed_volume(emb, vol, lv.apix_work)
-                maps.append(LevelMap(lv.apix_work, scale, offset, m))
+                peaks = None
+                if "objectness" in m:
+                    d_min = min(self.species[i].diameter_ang for i in lv.assigned if i < len(self.species)) / lv.apix_work
+                    peaks = find_peaks(m.pop("objectness"), d_min, stride=1)
+                maps.append(LevelMap(lv.apix_work, scale, offset, m, peaks))
                 del vol
             self.cache[name] = maps
             rng = np.random.default_rng([self.seed, n])
@@ -372,6 +399,107 @@ class Probe:
                     truth[c] = run.coords.get(c, np.zeros((0, 3))) * lm.scale + lm.offset
                 xyz, score = find_peaks(cm, d_vox)
                 found[(key, name)] = (score, true_positive_flags(xyz, truth[c], 0.5 * d_vox / 2.0), len(truth[c]))
+
+    # ----------------------------------------------------------------------------------
+    # Two-step picking: objectness peaks find particles, the embedding names them
+    # ----------------------------------------------------------------------------------
+
+    def _match_species(self, name: str, li: int, xyz: np.ndarray) -> Tuple[np.ndarray, Dict[int, int]]:
+        """``(species matched by each peak or -1, true count per species)`` at level ``li``: one to one per species,
+        within half a radius, in peak order (strongest first)."""
+        lm, run = self.cache[name][li], self.runs[name]
+        matched, n_true = np.full(len(xyz), -1, np.int64), {}
+        for s in self.species:
+            if self.level_of.get(s.number) != li:
+                continue
+            truth = run.coords.get(s.number, np.zeros((0, 3))) * lm.scale + lm.offset
+            n_true[s.number] = len(truth)
+            d = s.diameter_ang / lm.apix
+            tp = true_positive_flags(xyz, truth, 0.5 * d / 2.0) & (matched < 0)
+            matched[tp] = s.number
+        return matched, n_true
+
+    @torch.inference_mode()
+    def two_step(self, feat: str, splits, k: int = 20) -> Dict:
+        """Per species (means over the reference draws): ``find_recall`` (share of its particles hit by an objectness
+        peak above the class-agnostic threshold, F1-calibrated on the calibration runs over all species),
+        ``name_acc`` (share of those hits whose nearest reference among the level's species is the right one),
+        and ``f1``, ``precision``, ``recall`` of the picks (objectness peak above threshold, named as the species,
+        cosine above the species' F1 threshold of the calibration runs). Also the class-agnostic ``find`` summary."""
+        base, centred = feat.split("_")[0], feat.endswith("_c")
+        per: Dict[int, Dict[str, List[float]]] = {}
+        agnostic = []
+        for si, (refs, cal, tests) in enumerate(splits):
+            rng = np.random.default_rng([self.seed, 2000 + si])
+            means = [self._mean_embedding(base, li, refs) if centred else None for li in range(len(self.levels))]
+            for li, lv in enumerate(self.levels):
+                names = [s.number for s in self.species if self.level_of.get(s.number) == li]
+                pools = {}
+                for c in names:
+                    pool = [self.centres[base][r][c] for r in refs if c in self.centres[base].get(r, {})]
+                    if pool and sum(len(p) for p in pool) >= k:
+                        pools[c] = np.concatenate(pool)
+                if not pools:
+                    continue
+                order = sorted(pools)
+                rows = {}  # run -> (obj score, matched species, cos [draws, P, S])
+                for name in list(cal) + list(tests):
+                    lm = self.cache[name][li]
+                    xyz, score = lm.peaks
+                    matched, n_true = self._match_species(name, li, xyz)
+                    m = lm.maps[base]
+                    z = sample_at(m, xyz, self.device) if len(xyz) else torch.zeros(0, m.shape[0], device=self.device)
+                    if centred:
+                        z = F.normalize(z - means[li], dim=1)
+                    rows[name] = (score, matched, n_true, z)
+                # class-agnostic objectness threshold from the calibration runs (all species of the level)
+                sc = np.concatenate([rows[r][0] for r in cal])
+                tp = np.concatenate([rows[r][1] >= 0 for r in cal])
+                t_obj = best_threshold(sc, tp, sum(sum(rows[r][2].values()) for r in cal), 1.0)[0]
+                for r in tests:
+                    s_, m_, n_, _ = rows[r]
+                    keep = s_ >= t_obj
+                    agnostic.append((int((m_[keep] >= 0).sum()), int(keep.sum()), sum(n_.values()), int((m_ >= 0).sum())))
+                for d in range(self.draws):
+                    q = []
+                    for c in order:
+                        e = torch.from_numpy(pools[c][rng.choice(len(pools[c]), k, replace=False)]).to(self.device).float()
+                        if centred:
+                            e = F.normalize(e - means[li], dim=1)
+                        q.append(F.normalize(e.median(dim=0).values, dim=0))
+                    q = torch.stack(q)
+                    named = {}
+                    for name, (s_, m_, n_, z) in rows.items():
+                        cos = z @ q.T
+                        best, arg = cos.max(1) if len(z) else (torch.zeros(0), torch.zeros(0, dtype=torch.long))
+                        named[name] = (np.asarray(order)[arg.cpu().numpy()], best.float().cpu().numpy())
+                    for c in order:
+                        def picks(r):
+                            s_, m_, n_, _ = rows[r]
+                            lab, cs = named[r]
+                            sel = (s_ >= t_obj) & (lab == c)
+                            return cs[sel], m_[sel] == c, n_.get(c, 0)
+                        cal_rows = [picks(r) for r in cal]
+                        n_cal = sum(n for _, _, n in cal_rows)
+                        thr = best_threshold(np.concatenate([a for a, _, _ in cal_rows]), np.concatenate([b for _, b, _ in cal_rows]),
+                                             n_cal, 1.0)[0] if n_cal else float("inf")
+                        n_true = sum(rows[r][2].get(c, 0) for r in tests)
+                        if n_true == 0:
+                            continue
+                        found = sum(int(((rows[r][0] >= t_obj) & (rows[r][1] == c)).sum()) for r in tests)
+                        right = sum(int(((rows[r][0] >= t_obj) & (rows[r][1] == c) & (named[r][0] == c)).sum()) for r in tests)
+                        test_rows = [picks(r) for r in tests]
+                        tp_ = sum(int(b[a >= thr].sum()) for a, b, _ in test_rows)
+                        n_pred = sum(int((a >= thr).sum()) for a, _, _ in test_rows)
+                        res = per.setdefault(c, {})
+                        for key, v in (("find_recall", found / n_true), ("name_acc", right / found if found else float("nan")),
+                                       ("f1", float(fbeta(tp_, n_pred, n_true, 1.0))), ("precision", tp_ / max(n_pred, 1)),
+                                       ("recall", tp_ / n_true), ("n_true", n_true)):
+                            res.setdefault(key, []).append(v)
+        out = {c: {k_: float(np.nanmean(v)) if not all(np.isnan(v)) else float("nan") for k_, v in r.items()} for c, r in per.items()}
+        hit, kept, n_all, hit_all = (sum(a[i] for a in agnostic) for i in range(4))
+        find = {"precision": hit / max(kept, 1), "recall": hit / max(n_all, 1), "recall_all_peaks": hit_all / max(n_all, 1)}
+        return {"per_species": out, "find": find}
 
     # ----------------------------------------------------------------------------------
     # E2: species organisation at the true centres, within one level
@@ -514,6 +642,19 @@ def render_markdown(rep: Dict) -> str:
                         hf, tf = h[f"k{k}"]["f1"], t[f"k{k}"]["f1"]
                         lines.append(f"| {arm} | {feat} | {k} | {hf:.3f} ({h['n_species']}) | {tf:.3f} ({t['n_species']}) | "
                                      f"{hf / max(tf, 1e-9):.2f} | {h['knn5']:.3f} | {t['knn5']:.3f} |")
+    if any("two_step" in f for a in rep["arms"].values() for f in a.values()):
+        lines += ["", "## Two-step picking: objectness finds, the embedding names (macro over species)", "",
+                  "| arm | feature | species | n | find recall | naming accuracy of found | F1 | precision | recall |",
+                  "|---|---|---|---|---|---|---|---|---|"]
+        for arm, a in rep["arms"].items():
+            for feat, f in a.items():
+                for g, r in f.get("two_step_summary", {}).items():
+                    lines.append(f"| {arm} | {feat} | {g} | {r['n_species']} | {r['find_recall']:.3f} | {r['name_acc']:.3f} | "
+                                 f"{r['f1']:.3f} | {r['precision']:.3f} | {r['recall']:.3f} |")
+                if "two_step" in f:
+                    fd = f["two_step"]["find"]
+                    lines.append(f"| {arm} | {feat} | class-agnostic find | | {fd['recall']:.3f} (all peaks {fd['recall_all_peaks']:.3f}) | "
+                                 f"| | {fd['precision']:.3f} | |")
     lines += ["", "## Species organisation at true centres (balanced accuracy, split by run)", "",
               "| arm | feature | A/px | species | chance | 5-NN | linear | k-means AMI | eff. rank | mean cosine |",
               "|---|---|---|---|---|---|---|---|---|---|"]
@@ -543,6 +684,10 @@ def main(argv=None) -> None:
     p.add_argument("--draws", type=int, default=3)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, default=None)
+    p.add_argument("--two_step", action="store_true",
+                   help="also pick in two steps (objectness peaks, then the nearest reference); shape-embedding checkpoints")
+    p.add_argument("--two_step_k", type=int, default=20)
+    p.add_argument("--features", default=None, help="comma-separated subset of " + ",".join(FEATURES))
     args = p.parse_args(argv)
     ds = args.dataset == "ds10490"
     args.tomo_dir = args.tomo_dir or REPO / ("data/filaments/10490/tomograms" if ds else "data/czii/tomograms")
@@ -568,13 +713,14 @@ def main(argv=None) -> None:
               "arms": {}}
     for arm in [a.strip() for a in args.arms.split(",") if a.strip()]:
         t0 = time.time()
-        emb = None if arm == "oracle" else PickerEmbedder(args.ckpt, device, untrained=arm == "random", seed=args.seed)
+        emb = None if arm == "oracle" else PickerEmbedder(args.ckpt, device, untrained=arm == "random", seed=args.seed,
+                                                          objectness=args.two_step)
         probe = Probe(species, runs, levels, device, args.seed, ks, args.draws)
         probe.embed(arm, emb, list(runs))
         del emb
         torch.cuda.empty_cache()
         res = {}
-        for feat in probe.features():
+        for feat in [f for f in probe.features() if args.features is None or f in args.features.split(",")]:
             org = probe.organisation(feat, folds)
             pick = probe.picking(feat, splits)
             res[feat] = {"organisation": org, "picking_summary": summarise(pick, ks), "picking": pick}
@@ -583,6 +729,17 @@ def main(argv=None) -> None:
                     knn = [v for lv in org["levels"] for c, v in lv["knn5_per_species"].items() if c in only]
                     res[feat][tag] = {**summarise(pick, ks, only), "knn5": float(np.mean(knn)) if knn else float("nan")}
             _log(f"{arm}/{feat}: {json.dumps(res[feat]['picking_summary'])}")
+            if args.two_step and next(iter(probe.cache.values()))[0].peaks is not None:
+                ts = probe.two_step(feat, splits, k=args.two_step_k)
+                res[feat]["two_step"] = ts
+                groups = {"all": {s.number for s in species}}
+                if held is not None:
+                    groups.update(heldout=held, training={s.number for s in species} - held)
+                res[feat]["two_step_summary"] = {
+                    g: {m: float(np.nanmean([v[m] for c, v in ts["per_species"].items() if c in only]))
+                        for m in ("find_recall", "name_acc", "f1", "precision", "recall")}
+                    | {"n_species": sum(c in only for c in ts["per_species"])} for g, only in groups.items()}
+                _log(f"{arm}/{feat} two-step: find {json.dumps(ts['find'])} {json.dumps(res[feat]['two_step_summary'])}")
         report["arms"][arm] = res
         report["settings"][f"{arm}_seconds"] = time.time() - t0
         save_json(out / "report.json", report)

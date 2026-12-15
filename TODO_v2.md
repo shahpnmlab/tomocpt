@@ -282,3 +282,8 @@ Plan `docs/pretraining_overhaul_plan.md`, spec `.claude/agents/11_AGENT_SHAPE_EM
   trained with the v2 picking loss on the trained species; held-out and filament channels never enter the softmax, held-out
   objects are masked as in the objectness loss. Only channel 0 moves into a picker. Comparison queued after the label-registration
   runs: 20 epochs, weight 1, `benchmarks/out/embed_heat_20261215/`, against the 11d control.
+- [ ] 11f two-step probe (human go-ahead 15 Dec 2026; the product is off-the-shelf weights, so picking unseen species without
+  training is the test that matters): `benchmarks/embed_probe.py --two_step`. Objectness peaks (channel 0) find particles,
+  the nearest k = 20 reference embedding names them, a per-species cosine threshold rejects. Reports, per species, the share
+  found, the naming accuracy of the found ones and the F1, for held-out and training species. Queued after 11e on the 60-epoch,
+  20-epoch control and heatmap checkpoints.
