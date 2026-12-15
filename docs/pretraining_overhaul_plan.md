@@ -387,7 +387,8 @@ separate them.
 
 ### 5.5 Hard negatives (11d), 20 epochs each (14-15 Dec 2026, `benchmarks/out/embed_hard_20261214/`)
 
-One run per arm, same data and settings; `hard` = `embedding.hard_negative_pool=16`.
+One run per arm, same data and settings; `hard` = `embedding.hard_negative_pool=16` (removed from the code on 15 Dec 2026
+after this result; it is in commit 15055dd).
 
 | Probe (k = 20, `head` feature) | control | hard |
 |---|---|---|

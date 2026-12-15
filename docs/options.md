@@ -291,7 +291,6 @@ Supervised shape-embedding pre-training settings (mode=embedding)
 | `train.embedding.ring_negatives` | advanced | int | `256` | Negatives per batch from the ring around particles (0.5 to 1.2 radii off centre) |
 | `train.embedding.background_negatives` | advanced | int | `256` | Negatives per batch far from every labelled object (needs exhaustive annotation) |
 | `train.embedding.structure_negatives` | advanced | int | `64` | Negatives per batch on filaments and in prepData.negative_masks |
-| `train.embedding.hard_negative_pool` | advanced | int | `1` | Hard negatives: this many random candidates are drawn per negative, and half of the negatives are the candidates that look most like a trained species (1 = all random) |
 | `train.embedding.embed_dim` | advanced | int | `64` | Size of the shape embedding (the picker's train.discriminative.embed_dim must be equal for the head to be transferred) |
 | `train.embedding.temperature` | advanced | float | `0.1` | Temperature of the supervised contrastive loss |
 | `train.embedding.bank_size` | advanced | int | `256` | Memory bank: positive embeddings kept per species |

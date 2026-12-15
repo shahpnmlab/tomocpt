@@ -22,9 +22,8 @@ from tomocpt.networks.baseModel import BaseModel
 from tomocpt.networks.ssl.heads import DenseProjectionHead
 from tomocpt.training.discriminative import (ContrastiveMemoryBank, PrototypeClassifier, prototype_ce_loss,
                                              supcon_loss)
-from tomocpt.training.embedding_targets import (BACKGROUND, IGNORE, RING, STRUCTURE, hard_negative_subset, negative_map,
-                                                positive_anchors, sample_embeddings, sample_negatives,
-                                                species_centroids, species_similarity)
+from tomocpt.training.embedding_targets import (BACKGROUND, IGNORE, RING, STRUCTURE, negative_map, positive_anchors,
+                                                sample_embeddings, sample_negatives)
 from tomocpt.training.multiclass_loss import (HESSIAN_REFERENCE_D_VOX, auto_hessian_block, auto_loss_checkpoint,
                                              class_probabilities, multiclass_picking_loss, renormalise_targets)
 
@@ -147,17 +146,7 @@ class EmbeddingPretrainModel(BaseModel):
         counts = {RING: int(self._emb("ring_negatives")) if ring_weight > 0 else 0,
                   BACKGROUND: int(self._emb("background_negatives")), STRUCTURE: int(self._emb("structure_negatives"))}
         be, bl = self.contrastive_bank.get(self.global_step) if use_bank else (None, None)
-        pool = int(self._emb("hard_negative_pool"))
-        # Hard negatives need the species seen so far (the bank); validation always draws at random.
-        mine = pool > 1 and bl is not None and len(bl) > 0
-        neg, kind = sample_negatives(neg_map, {k: v * pool for k, v in counts.items()} if mine else counts, stride, neg_gen)
-        hardness = None
-        if mine and len(neg):
-            with torch.no_grad(), torch.autocast(device_type=emb_map.device.type, enabled=False):
-                centroids, classes = species_centroids(be, bl, len(self.heldout))
-                score = species_similarity(sample_embeddings(emb_map.detach().float(), neg, n), neg, points, centroids, classes)
-                keep = hard_negative_subset(kind, score, counts)
-            neg, kind, hardness = neg[keep], kind[keep], (score.mean(), score[keep].mean())
+        neg, kind = sample_negatives(neg_map, counts, stride, neg_gen)
 
         with torch.autocast(device_type=emb_map.device.type, enabled=False):
             z = sample_embeddings(emb_map.float(), torch.cat([pos.to(neg), neg]), n)
@@ -169,8 +158,6 @@ class EmbeddingPretrainModel(BaseModel):
             total = weights.sum() + (0 if bl is None else len(bl)) - 1
             out = {"supcon": supcon, "chance": torch.log(total.clamp_min(2.0)).detach(), "n_anchors": len(pos),
                    "embeddings": z[:len(pos)].detach(), "labels": cls}
-            if hardness is not None:
-                out["neg_sim_random"], out["neg_sim_used"] = hardness
             loss = supcon
             if self.prototype_classifier is not None:
                 row = torch.cumsum(self.particle.long(), 0) - 1
@@ -275,7 +262,7 @@ class EmbeddingPretrainModel(BaseModel):
         self.log("train_loss", out["loss"], prog_bar=True, batch_size=bs)
         self.log("train_supcon_over_chance", out["supcon"].detach() / out["chance"], prog_bar=True, batch_size=bs)
         self.log("train_anchors", float(out["n_anchors"]), batch_size=bs)
-        for k in ("supcon", "proxy", "objectness", "species", "neg_sim_random", "neg_sim_used"):
+        for k in ("supcon", "proxy", "objectness", "species"):
             if k in out:
                 self.log(f"train_{k}", out[k].detach(), batch_size=bs)
         return out["loss"]

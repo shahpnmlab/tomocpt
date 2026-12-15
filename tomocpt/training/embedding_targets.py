@@ -102,45 +102,6 @@ def sample_negatives(neg_map: torch.Tensor, counts: Dict[int, int], stride: int 
     return torch.cat(pos), torch.cat(kinds)
 
 
-def species_centroids(embeddings: torch.Tensor, labels: torch.Tensor, n_classes: int) -> Tuple[torch.Tensor, torch.Tensor]:
-    """``(unit centroids [K, E], class [K])`` of the classes that have embeddings (label -1 is skipped)."""
-    ok = labels >= 0
-    e, c = F.normalize(embeddings[ok].float(), dim=1), labels[ok].long()
-    total = e.new_zeros(n_classes, e.shape[1]).index_add_(0, c, e)
-    present = torch.bincount(c, minlength=n_classes).nonzero()[:, 0]
-    return F.normalize(total[present], dim=1), present
-
-
-def species_similarity(z: torch.Tensor, pos: torch.Tensor, points: torch.Tensor, centroids: torch.Tensor,
-                       classes: torch.Tensor) -> torch.Tensor:
-    """``[N]``: the highest cosine of each embedding ``z [N, E]`` at ``pos [N, 4]`` to a species centroid. The species
-    of the objects within 1.2 radii of the position do not count: next to a particle, looking like it is expected."""
-    s = F.normalize(z.float(), dim=1) @ centroids.T
-    if len(points) and len(pos):
-        points = points.to(pos)
-        d = torch.cdist(pos[:, 1:], points[:, 1:4], compute_mode="donot_use_mm_for_euclid_dist")
-        near = (pos[:, :1] == points[None, :, 0]) & (d <= OUTER * points[None, :, 5] / 2)
-        own = (near.float() @ (points[:, 4].long()[:, None] == classes[None].to(points.device)).float()) > 0
-        s = s.masked_fill(own.to(s.device), -1.0)
-    return s.max(1).values
-
-
-def hard_negative_subset(kind: torch.Tensor, score: torch.Tensor, counts: Dict[int, int]) -> torch.Tensor:
-    """Indices of at most ``counts[kind]`` candidates per kind: the better half by ``score``, the rest in the
-    (random) order of the candidates."""
-    keep = []
-    for k, n in counts.items():
-        idx = (kind == int(k)).nonzero()[:, 0]
-        if int(n) <= 0 or not len(idx):
-            continue
-        n = min(int(n), len(idx))
-        hard = score[idx].topk((n + 1) // 2).indices
-        rest = torch.ones(len(idx), dtype=torch.bool, device=idx.device)
-        rest[hard] = False
-        keep.append(torch.cat([idx[hard], idx[rest][:n - len(hard)]]))
-    return torch.cat(keep) if keep else torch.zeros(0, dtype=torch.long, device=kind.device)
-
-
 def sample_embeddings(emb_map: torch.Tensor, pos: torch.Tensor, n: int) -> torch.Tensor:
     """``[N, E]`` trilinear values (not normalised) of ``emb_map [B, E, m, m, m]`` at ``pos [N, 4]``."""
     m = emb_map.shape[-1]

@@ -275,7 +275,8 @@ Plan `docs/pretraining_overhaul_plan.md`, spec `.claude/agents/11_AGENT_SHAPE_EM
   With 16, half of the ring / background / structure negatives are the candidates closest to a species centroid of the memory
   bank; the species of a touching object do not count. Other species need no mining: the bank holds them all. Comparison queued:
   `experiments/run_embed_ablation.sh`, control against pool 16, 20 epochs each, `benchmarks/out/embed_hard_20261214/`.
-  Result (15 Dec 2026, plan 5.5): no gain (held-out F1 0.106 control, 0.085 hard; CZII F4 0.402 vs 0.352). Stays off.
+  Result (15 Dec 2026, plan 5.5): no gain (held-out F1 0.106 control, 0.085 hard; CZII F4 0.402 vs 0.352). Code removed 15 Dec 2026
+  (human: options that do not work are taken out).
 - [ ] 11e per-species heatmaps (human go-ahead 15 Dec 2026): `train.embedding.species_heatmap_weight` (default 0 = off, one
   output channel as before). When on, the network gets one softmax channel per class-table row after the objectness channel,
   trained with the v2 picking loss on the trained species; held-out and filament channels never enter the softmax, held-out

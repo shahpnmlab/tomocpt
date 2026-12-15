@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gate 11d: short shape-embedding pre-trainings that differ in one setting, each with the probes and the false-pick
 # analysis. Usage: experiments/run_embed_ablation.sh <out dir> <epochs> <arm>[:key=value[,key=value]] ...
-#   e.g. ... benchmarks/out/embed_hard_20261214 20 control hard:embedding.hard_negative_pool=16
+#   e.g. ... benchmarks/out/embed_heat_20261215 20 heat:embedding.species_heatmap_weight=1.0
 set -uo pipefail
 OUT=$1; EPOCHS=$2; shift 2
 REPO=$(cd "$(dirname "$0")/.." && pwd); cd "$REPO"; export PYTHONPATH=$REPO
