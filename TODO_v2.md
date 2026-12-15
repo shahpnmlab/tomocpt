@@ -106,6 +106,11 @@ LR recipe; expectation: clears +0.02 over 0.741 by training longer.
       network has learned cancels. On the six E4 pickers it finds (z, y, x) = -12..-16, -4..-7, -3..-8 A, as by hand.
       Open: does it pay? `experiments/run_label_registration.sh` (E4 recipe, seeds 0-2, scratch and pre-trained), scored
       on the stored and on the moved labels (`benchmarks/label_offset_rescore.py`). DDP is not tested.
+       Result (15 Dec 2026, `benchmarks/out/label_reg_20261214/`, mean of seeds 0-2, calibrated F-beta on moved labels,
+       false picks per tomogram): pre-trained 0.721 / 253 without, 0.715 / 325 with; scratch 0.631 / 309 without,
+       0.628 / 374 with. Bar (+0.03 F-beta, no drop on stored labels, no more false picks) missed: no gain and about
+       +65 false picks. The measured offset (about -15, -5, -4.5 A) matches the hand estimate, and matched scores rise
+       (median 0.53 -> 0.69 pre-trained), but the picks do not improve. Stays an option; not made compulsory.
 - [x] 3b.2 (Gate 4e: `train.early_stop_min_delta`, `train.early_stop_patience`) Configurable early stopping: `train.early_stop_min_delta` (legacy 0.005, absolute) and
       patience; run with 1e-4 so the plateau LR halving and SWA (epoch 48 of 60) can act.
 - [x] 3b.2a (Gate 4g: `train.lr_plateau_match_early_stop`, `train.lr_plateau_patience`; human decision 5 Nov 2026)
