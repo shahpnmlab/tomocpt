@@ -385,6 +385,25 @@ Every species' picks sit off the labels by the known CZII offset (about -0.4, -0
 flips turn into blur (TODO 3b.1b, parked). False picks have nearly the same shape, slightly narrower: shape alone does not
 separate them.
 
+### 5.5 Hard negatives (11d), 20 epochs each (14-15 Dec 2026, `benchmarks/out/embed_hard_20261214/`)
+
+One run per arm, same data and settings; `hard` = `embedding.hard_negative_pool=16`.
+
+| Probe (k = 20, `head` feature) | control | hard |
+|---|---|---|
+| DS-10490 held-out species F1 (32) | 0.106 | 0.085 |
+| DS-10490 training species F1 (71) | 0.115 | 0.104 |
+| held-out / training | 0.92 | 0.81 |
+| CZII F1 / F4 | 0.205 / 0.402 | 0.196 / 0.352 |
+| CZII 5-NN at true centres | 0.847 | 0.837 |
+| False picks on CZII: background share | 0.675 | 0.655 |
+| False picks on DS-10490: other species, off centre | 0.484 | 0.508 |
+
+Hard negatives do not help: every reference-picking number is lower, and background false picks on CZII barely move.
+Single runs, so a small difference could be noise, but nothing points the other way: no full-length run, the option stays
+off. The 20-epoch control nearly matches the 60-epoch run (held-out F1 0.106 against 0.112): longer training alone will not
+reach the pass mark (0.25).
+
 ---
 
 ## 6. Code plan
