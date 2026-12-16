@@ -690,7 +690,7 @@ def main(argv=None) -> None:
     p.add_argument("--features", default=None, help="comma-separated subset of " + ",".join(FEATURES))
     args = p.parse_args(argv)
     ds = args.dataset == "ds10490"
-    args.tomo_dir = args.tomo_dir or REPO / ("data/filaments/10490/tomograms" if ds else "data/czii/tomograms")
+    args.tomo_dir = args.tomo_dir or REPO / ("data/filaments/10490/tomograms_denoised" if ds else "data/czii/tomograms")
     args.star = args.star or REPO / ("benchmarks/out/softmax_scope_20261115/boss_all_300runs.star" if ds
                                      else "data/czii/coords/all_objects.star")
     out = args.out or REPO / "benchmarks" / "out" / f"embed_probe_{args.dataset}_{time.strftime('%Y%m%d_%H%M%S')}"

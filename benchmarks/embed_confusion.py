@@ -115,7 +115,7 @@ def main(argv=None):
     p.add_argument("--compare", type=Path, default=None)
     p.add_argument("--heldout", type=Path, required=True)
     p.add_argument("--split", type=Path, default=REPO / "benchmarks/out/boss_20261122/split.json")
-    p.add_argument("--tomo_dir", type=Path, default=REPO / "data/filaments/10490/tomograms")
+    p.add_argument("--tomo_dir", type=Path, default=REPO / "data/filaments/10490/tomograms_denoised")
     p.add_argument("--star", type=Path, default=REPO / "benchmarks/out/softmax_scope_20261115/boss_all_300runs.star")
     p.add_argument("--n_ref", type=int, default=10)
     p.add_argument("--n_test", type=int, default=40)

@@ -215,7 +215,7 @@ def main(argv=None) -> None:
     args = p.parse_args(argv)
     ds = args.dataset == "ds10490"
     args.split = REPO / "benchmarks/out/boss_20261122/split.json"
-    args.tomo_dir = args.tomo_dir or REPO / ("data/filaments/10490/tomograms" if ds else "data/czii/tomograms")
+    args.tomo_dir = args.tomo_dir or REPO / ("data/filaments/10490/tomograms_denoised" if ds else "data/czii/tomograms")
     args.star = REPO / ("benchmarks/out/softmax_scope_20261115/boss_all_300runs.star" if ds
                         else "data/czii/coords/all_objects.star")
     with isolated_main_config():
