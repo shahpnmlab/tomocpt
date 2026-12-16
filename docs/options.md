@@ -299,7 +299,6 @@ Supervised shape-embedding pre-training settings (mode=embedding)
 | `train.embedding.proxy_weight` | advanced | float | `0.5` | Weight of the species-proxy cross-entropy (0 = off) |
 | `train.embedding.proxy_scale` | advanced | float | `10.0` | Scale of the cosine logits of the species proxies |
 | `train.embedding.objectness_weight` | advanced | float | `1.0` | Weight of the class-agnostic particle heatmap (trains the last decoder stage) |
-| `train.embedding.species_heatmap_weight` | advanced | float | `0.0` | Weight of the per-species heatmaps: one softmax channel per trained species after the objectness channel, trained with the picking loss (0 = off, no extra channels) |
 | `train.embedding.val_samples` | advanced | int | `2048` | Fixed validation crops (all species, held-out ones included) |
 
 ### train.discriminative

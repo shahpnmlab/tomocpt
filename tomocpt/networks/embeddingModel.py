@@ -24,8 +24,7 @@ from tomocpt.training.discriminative import (ContrastiveMemoryBank, PrototypeCla
                                              supcon_loss)
 from tomocpt.training.embedding_targets import (BACKGROUND, IGNORE, RING, STRUCTURE, negative_map, positive_anchors,
                                                 sample_embeddings, sample_negatives)
-from tomocpt.training.multiclass_loss import (HESSIAN_REFERENCE_D_VOX, auto_hessian_block, auto_loss_checkpoint,
-                                             class_probabilities, multiclass_picking_loss, renormalise_targets)
+from tomocpt.training.multiclass_loss import HESSIAN_REFERENCE_D_VOX, multiclass_picking_loss
 
 logging = get_logger()
 
@@ -86,10 +85,7 @@ class EmbeddingPretrainModel(BaseModel):
         from tomocpt.labels.multiclass import FILAMENT
 
         table = self.class_table()
-        # Channel 0: objectness. With species heatmaps, channel 1 + c is class-table row c.
-        self.species_heatmaps = float(self._emb("species_heatmap_weight") or 0.0) > 0
-        out_channels = 1 + len(table) if self.species_heatmaps else 1
-        self.model_name, self.model = self.build_model(require_labels=True, out_channels=out_channels)
+        self.model_name, self.model = self.build_model(require_labels=True, out_channels=1)
         dim = int(self._emb("embed_dim"))
         self.contrastive_head = DenseProjectionHead(self.model.out.conv.conv.in_channels, dim)
         self.contrastive_bank = ContrastiveMemoryBank(len(table), int(self._emb("bank_size")), dim,
@@ -166,13 +162,8 @@ class EmbeddingPretrainModel(BaseModel):
                                                  allowed.expand(len(pos), -1), self.prototype_classifier.scale,
                                                  zero_from=self.prototype_classifier.prototypes)
                 loss = loss + float(self._emb("proxy_weight")) * out["proxy"]
-            out["objectness"] = self.objectness_loss(logits[:, :1], points, segments, usable, excluded, stride)
-            loss = loss + float(self._emb("objectness_weight")) * out["objectness"]
-            if self.species_heatmaps:
-                out["species"] = self.species_loss(logits[:, 1:], points, segments, usable, excluded, batch["class_d_vox"],
-                                                   stride)
-                loss = loss + float(self._emb("species_heatmap_weight")) * out["species"]
-            out["loss"] = loss
+            out["objectness"] = self.objectness_loss(logits, points, segments, usable, excluded, stride)
+            out["loss"] = loss + float(self._emb("objectness_weight")) * out["objectness"]
         return out
 
     def objectness_loss(self, logits, points, segments, usable, excluded, stride: int = 2):
@@ -197,28 +188,6 @@ class EmbeddingPretrainModel(BaseModel):
         d = torch.where(w > 0, d / w.clamp_min(1), torch.full_like(d, float(HESSIAN_REFERENCE_D_VOX)))
         return multiclass_picking_loss(y_pred, target, torch.ones(B, 1, dtype=torch.bool, device=logits.device),
                                        d[:, None], checkpoint=False)
-
-    def species_loss(self, logits, points, segments, usable, excluded, d_vox, stride: int = 2):
-        """The v2 picking loss of the softmax head over the trained species of each sample (``usable``), one
-        channel per class-table row. Inside held-out and unavailable objects the prediction is replaced by its
-        target, as in :meth:`objectness_loss`."""
-        B, C, n = logits.shape[0], logits.shape[1], logits.shape[-1]
-        b, c = points[:, 0].long(), points[:, 4].long()
-        shown = points[usable[b, c]]
-        pts = torch.cat([shown[:, 1:5], shown[:, 5:6]], dim=1)
-        target = renormalise_targets(render_targets_torch(pts, (n, n, n), C, batch_index=shown[:, 0].long(), batch_size=B))
-        y_pred = class_probabilities(logits, "softmax", usable)
-        hidden = points[excluded[b, c]]
-        if segments is not None and len(segments):
-            segments = segments[excluded[segments[:, 0].long(), segments[:, 7].long()]]
-        if len(hidden) or (segments is not None and len(segments)):
-            near = negative_map(hidden, segments, excluded, n, stride) == IGNORE
-            near = F.interpolate(near[:, None].float(), size=(n, n, n), mode="nearest") > 0
-            y_pred = torch.where(near, target, y_pred)
-        nvox = n ** 3
-        return multiclass_picking_loss(y_pred, target, usable, d_vox.to(y_pred),
-                                       checkpoint=auto_loss_checkpoint(B, C, nvox, logits.device),
-                                       hessian_block=auto_hessian_block(B, nvox))
 
     def compute(self, batch, generator: Optional[torch.Generator] = None, use_bank: bool = True) -> dict:
         logits, emb_map = self.forward_embed(batch["input_data"], batch["apix_work"])
@@ -262,7 +231,7 @@ class EmbeddingPretrainModel(BaseModel):
         self.log("train_loss", out["loss"], prog_bar=True, batch_size=bs)
         self.log("train_supcon_over_chance", out["supcon"].detach() / out["chance"], prog_bar=True, batch_size=bs)
         self.log("train_anchors", float(out["n_anchors"]), batch_size=bs)
-        for k in ("supcon", "proxy", "objectness", "species"):
+        for k in ("supcon", "proxy", "objectness"):
             if k in out:
                 self.log(f"train_{k}", out[k].detach(), batch_size=bs)
         return out["loss"]
@@ -278,7 +247,7 @@ class EmbeddingPretrainModel(BaseModel):
         kw = dict(batch_size=len(batch["input_data"]), sync_dist=True)
         self.log("val_loss", out["loss"], prog_bar=True, **kw)
         self.log("val_supcon_over_chance", out["supcon"] / out["chance"], **kw)
-        for k in ("supcon", "proxy", "objectness", "species"):
+        for k in ("supcon", "proxy", "objectness"):
             if k in out:
                 self.log(f"val_{k}", out[k], **kw)
         return out["loss"]

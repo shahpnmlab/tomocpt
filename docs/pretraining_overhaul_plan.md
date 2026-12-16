@@ -407,6 +407,42 @@ reach the pass mark (0.25).
 
 ---
 
+### 5.6 Per-species heatmaps (11e) and the two-step probe (11f), 15-16 Dec 2026
+
+11e: `embedding.species_heatmap_weight=1`, 20 epochs (`benchmarks/out/embed_heat_20261215/`), against the 11d control
+(same recipe). Reference picking, `head_c`, k = 20:
+
+| | control | heatmaps |
+|---|---|---|
+| DS-10490 held-out F1 / training F1 | 0.115 / 0.125 | 0.106 / 0.120 |
+| 5-NN at true centres, held-out / training | 0.325 / 0.350 | 0.324 / 0.354 |
+| CZII F1 / F4 | 0.218 / 0.426 | 0.229 / 0.395 |
+| Training time, 20 epochs | about 6 h | about 17 h |
+
+No gain; the code is removed (in commit 90fa034).
+
+11f, two-step picking (`benchmarks/embed_probe.py --two_step`, `benchmarks/out/two_step_20261215/`): objectness peaks
+(class-agnostic threshold F1-calibrated on the calibration runs) are named by the nearest k = 20 reference and kept above a
+per-species cosine threshold. Macro over species:
+
+| Checkpoint | DS-10490 set | found | named right, of found | two-step F1 | one-step F1 |
+|---|---|---|---|---|---|
+| 60 epochs | held-out (32) | 0.536 | 0.156 | 0.095 | |
+| 60 epochs | training (71) | 0.578 | 0.275 | 0.140 | 0.139 (all) |
+| 20 epochs | held-out | 0.527 | 0.149 | 0.085 | |
+| 20 epochs | training | 0.563 | 0.229 | 0.099 | 0.122 (all) |
+| heatmaps | held-out | 0.544 | 0.157 | 0.100 | |
+| heatmaps | training | 0.583 | 0.220 | 0.107 | 0.117 (all) |
+| 60 epochs | CZII (6) | 0.174 | 0.652 | 0.150 | 0.203 |
+| 20 epochs | CZII | 0.247 | 0.790 | 0.220 | 0.223 |
+| heatmaps | CZII | 0.165 | 0.854 | 0.152 | 0.235 |
+
+- DS-10490: the objectness channel finds about half of each species' particles (pooled over all particles 0.30-0.31, so
+  the abundant species are found worse), and the embedding names only 15-16 % of the found held-out particles correctly
+  (22-28 % for training species). Naming is the larger loss, finding the second.
+- CZII: naming is good (0.65-0.85 of found particles); finding is the loss. Without a threshold, objectness peaks reach
+  0.70-0.73 of the particles, so the class-agnostic threshold cuts most of them (calibrated on 2 tomograms).
+
 ## 6. Code plan
 
 | Area | Change |

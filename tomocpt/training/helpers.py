@@ -449,9 +449,6 @@ def _fine_tune_into_v2(checkpoint_path, lr, state_dict, constants_dict, checkpoi
         weights = {k: v for k, v in weights.items() if not k.startswith("cond.")}
         logging.info("Source conditioning weights (cond.*) dropped: the picker is not scale-conditioned.")
 
-    if _is_embedding_checkpoint(checkpoint_config):
-        # Shape-embedding source with per-species heatmaps: only its objectness channel (0) goes to the picker.
-        weights = {k: (v[:1] if k.startswith("out.") else v) for k, v in weights.items()}
     source_is_v2 = from_picking and _model_architecture(checkpoint_config)[1] is not None
     if source_is_v2 and model.is_pipeline_v2():
         weights = _map_output_channels(weights, class_table_from_config(checkpoint_config.prepData),
