@@ -443,6 +443,23 @@ per-species cosine threshold. Macro over species:
 - CZII: naming is good (0.65-0.85 of found particles); finding is the loss. Without a threshold, objectness peaks reach
   0.70-0.73 of the particles, so the class-agnostic threshold cuts most of them (calibrated on 2 tomograms).
 
+### 5.7 Confusion check (16 Dec 2026, `benchmarks/embed_confusion.py`, `benchmarks/out/confusion_20261216/`)
+
+True centres of the 40 DS-10490 test runs named by the nearest k = 20 reference (10 reference runs), species of the same level.
+
+| Naming accuracy at true centres | 60-epoch embedding | Boss picker head (trained on every species) |
+|---|---|---|
+| Held-out species (32) | 0.338 | 0.547 |
+| Training species (71) | 0.426 | 0.502 |
+
+- Even with labels of every species the boss head names only about half correctly; 26 of 103 species are below 0.3 for it.
+  Per-species accuracy of the two correlates 0.84 (held-out) and 0.88 (all), so the same species are hard for both:
+  much of the failure is in the data (6.8 A, similar small complexes), not only in the embedding.
+- The embedding is still about 0.2 behind the supervised head on held-out species.
+- Wrong names are only mildly size-matched (33 % within 15 % of the true diameter, 21 % for a random wrong name).
+  A few species attract many wrong names (Pseudouridine_kinase_PUKI is the top confusion of 6 of the 10 worst held-out
+  species): a hub in the embedding space.
+
 ## 6. Code plan
 
 | Area | Change |

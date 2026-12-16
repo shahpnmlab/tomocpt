@@ -14,7 +14,7 @@ for spec in "$@"; do
   CKPT=$(ls -t "$OUT/$arm"/model/embed/checkpoints/*.ckpt | head -1)
   ok=1
   for d in ds10490 czii; do
-    "$PYTHON" -W ignore benchmarks/embed_false_picks.py --ckpt "$CKPT" --dataset $d --heldout "$HELD" --out "$OUT/$arm/false_picks_$d" || ok=0
+    "$PYTHON" -W ignore benchmarks/embed_false_picks.py --ckpt "$CKPT" --dataset $d --heldout "$HELD" $([[ $d == ds10490 && -n ${DS10490_TOMOS:-} ]] && echo --tomo_dir "$DS10490_TOMOS") --out "$OUT/$arm/false_picks_$d" || ok=0
   done
   [[ $ok == 1 ]] && touch "$OUT/$arm/done"
   echo "$arm finished (false-pick analysis ok: $ok)"

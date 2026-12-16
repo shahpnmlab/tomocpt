@@ -211,10 +211,11 @@ def main(argv=None) -> None:
     p.add_argument("--n_test", type=int, default=40)
     p.add_argument("--mask_tol", type=float, default=30.0)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--tomo_dir", type=Path, default=None, help="tomograms (default: the dataset's usual folder)")
     args = p.parse_args(argv)
     ds = args.dataset == "ds10490"
     args.split = REPO / "benchmarks/out/boss_20261122/split.json"
-    args.tomo_dir = REPO / ("data/filaments/10490/tomograms" if ds else "data/czii/tomograms")
+    args.tomo_dir = args.tomo_dir or REPO / ("data/filaments/10490/tomograms" if ds else "data/czii/tomograms")
     args.star = REPO / ("benchmarks/out/softmax_scope_20261115/boss_all_300runs.star" if ds
                         else "data/czii/coords/all_objects.star")
     with isolated_main_config():
