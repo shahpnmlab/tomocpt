@@ -464,6 +464,26 @@ True centres of the 40 DS-10490 test runs named by the nearest k = 20 reference 
   data it was trained on better than new data. Capacity (feature_size 36), the objective or the augmentation strength limit
   it; the boss head (also 36) reaches 0.50, so the objective is at least part of it.
 
+### 5.8 Denoised DS-10490 and feature_size 48 (16 Dec 2026, `benchmarks/out/embed_denoised_20261216/`)
+
+The filtered DS-10490 tomograms were replaced by the portal's denoised ones (human decision), and the network was
+widened to `feature_size` 48 (73 M parameters, 41 M at 36). Both changes in one run, 20 epochs; no attribution run
+(human decision: judge against the current best). The 20-epoch filtered control is also probed on the denoised tomograms.
+
+| k = 20, `head_c` | Control (fs 36, filtered), on filtered | Control, on denoised | fs 48, denoised |
+|---|---|---|---|
+| DS-10490 held-out F1 | 0.115 | 0.106 | **0.138** |
+| DS-10490 training F1 | 0.125 | 0.101 | **0.153** |
+| DS-10490 5-NN held-out / training | 0.325 / 0.350 | 0.288 / 0.291 | **0.351 / 0.378** |
+| CZII F1 / F4 | 0.218 / 0.426 | | 0.242 / 0.410 |
+| Training time | about 6 h | | about 6 h |
+
+- Best embedding so far on DS-10490 (held-out F1 +20 % over the control, +30 % on the same tomograms). Still fails the
+  pass mark: held-out / training = 0.90 (needs 0.95) and 0.138 (needs > 0.25).
+- CZII: F1 up, F4 slightly down (recall 0.36 to 0.32, background share of picks 0.68 to 0.59).
+- Validation kNN on training species still rises at epoch 20 (0.367); held-out levels off near 0.35.
+- This run is the new baseline.
+
 ## 6. Code plan
 
 | Area | Change |
