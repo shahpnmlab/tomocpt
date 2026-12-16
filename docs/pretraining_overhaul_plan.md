@@ -459,6 +459,10 @@ True centres of the 40 DS-10490 test runs named by the nearest k = 20 reference 
 - Wrong names are only mildly size-matched (33 % within 15 % of the true diameter, 21 % for a random wrong name).
   A few species attract many wrong names (Pseudouridine_kinase_PUKI is the top confusion of 5 of the 10 worst held-out
   species): a hub in the embedding space.
+- Underfitting, not overfitting: on 40 of its own training tomograms the 60-epoch embedding names training species
+  0.403 and held-out species 0.308 (0.426 and 0.338 on the test tomograms), lower in every size bin. It does not fit the
+  data it was trained on better than new data. Capacity (feature_size 36), the objective or the augmentation strength limit
+  it; the boss head (also 36) reaches 0.50, so the objective is at least part of it.
 
 ## 6. Code plan
 
