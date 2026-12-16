@@ -457,7 +457,7 @@ True centres of the 40 DS-10490 test runs named by the nearest k = 20 reference 
   much of the failure is in the data (6.8 A, similar small complexes), not only in the embedding.
 - The embedding is still about 0.2 behind the supervised head on held-out species.
 - Wrong names are only mildly size-matched (33 % within 15 % of the true diameter, 21 % for a random wrong name).
-  A few species attract many wrong names (Pseudouridine_kinase_PUKI is the top confusion of 6 of the 10 worst held-out
+  A few species attract many wrong names (Pseudouridine_kinase_PUKI is the top confusion of 5 of the 10 worst held-out
   species): a hub in the embedding space.
 
 ## 6. Code plan
