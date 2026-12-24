@@ -674,7 +674,8 @@ def load_dataset(args):
     runs = {r: Run(r, args.tomo_dir / f"{r}.mrc", coords[r]) for r in names}
     n = len(names)
     rot = [[names[(i + j) % n] for j in range(n)] for i in range(n)]
-    return (species, species, runs, [(r[3:], r[1:3], r[:1]) for r in rot], [(r[1:], r[:1]) for r in rot])
+    c = 3 if n > 4 else 2  # two calibration tomograms, or one when there are few
+    return (species, species, runs, [(r[c:], r[1:c], r[:1]) for r in rot], [(r[1:], r[:1]) for r in rot])
 
 
 def summarise(per_species: Dict, ks: Sequence[int], only=None) -> Dict:

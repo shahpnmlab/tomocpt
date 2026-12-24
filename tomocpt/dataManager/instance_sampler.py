@@ -92,11 +92,13 @@ def _level_partners(stores: Sequence[TomogramStore]) -> List[np.ndarray]:
 
 def draw_instance_crops(stores: Sequence[TomogramStore], index: np.ndarray, probs: np.ndarray, n: int,
                         paired_p: float, seed: int, epoch=0, rank: int = 0, world_size: int = 1,
-                        size: int = 64) -> np.ndarray:
+                        size: int = 64, max_repeats: float = float("inf")) -> np.ndarray:
     """int64 ``[ceil(n / world_size), 4]`` crops ``(store, z, y, x)`` of one rank and epoch.
 
     Crops come in slots of two, so a pair is never split between batches of even size: with probability
-    ``paired_p`` a slot shows one particle twice, else it shows two independent draws."""
+    ``paired_p`` a slot shows one particle twice, else it shows two independent draws.
+    A class that several datasets hold is drawn equally from each of them, within the cap of
+    :func:`class_draw_probabilities` (``max_repeats``), so that a small dataset is not drowned by a large one."""
     m = int(math.ceil(int(n) / max(1, int(world_size))))
     if m <= 0 or not len(index):
         return np.zeros((0, 4), np.int64)
@@ -104,9 +106,23 @@ def draw_instance_crops(stores: Sequence[TomogramStore], index: np.ndarray, prob
     order = np.argsort(index[:, 2], kind="stable")
     start = np.searchsorted(index[order, 2], np.arange(len(probs) + 1))
     partners = _level_partners(stores)
+    dataset = np.array([st.meta.dataset_id for st in stores], dtype=np.int64)
+    shared = {}  # class -> (its index rows per dataset, probability of each dataset)
+    if len(np.unique(dataset)) > 1:
+        for c in np.flatnonzero(np.asarray(probs) > 0).tolist():
+            rows = order[start[c]:start[c + 1]]
+            ids = dataset[index[rows, 0]]
+            groups = [rows[ids == d] for d in np.unique(ids)]
+            if len(groups) > 1:
+                shared[c] = groups, class_draw_probabilities(np.array([len(g) for g in groups]), "species_uniform",
+                                                             int(np.ceil(n * probs[c])), max_repeats)
 
     def particle():
         c = int(rng.choice(len(probs), p=probs))
+        if c in shared:
+            groups, p = shared[c]
+            g = groups[int(rng.choice(len(groups), p=p))]
+            return index[g[rng.integers(len(g))]]
         return index[order[rng.integers(start[c], start[c + 1])]]
 
     def crop(si: int, row: int):
@@ -135,14 +151,14 @@ class InstanceCropSampler(CropSampler):
     """:class:`CropSampler` that draws with :func:`draw_instance_crops`."""
 
     def __init__(self, stores: Sequence[TomogramStore], index: np.ndarray, probs: np.ndarray, n: int,
-                 paired_p: float, seed: int, size: int = 64):
+                 paired_p: float, seed: int, size: int = 64, max_repeats: float = float("inf")):
         super().__init__(index=index, weights=probs, n=n, seed=seed, size=size)
-        self.stores, self.paired_p = stores, float(paired_p)
+        self.stores, self.paired_p, self.max_repeats = stores, float(paired_p), float(max_repeats)
 
     def crops(self) -> np.ndarray:
         rank, world = _rank_world()
         return draw_instance_crops(self.stores, self.index, self.weights, self.n, self.paired_p, self.seed,
-                                   self.epoch, rank, world, self.size)
+                                   self.epoch, rank, world, self.size, self.max_repeats)
 
 
 def without_elastic(augmentation):
@@ -227,4 +243,5 @@ class EmbeddingData(OnTheFlyData):
 
     def train_sampler(self) -> CropSampler:
         return InstanceCropSampler(self.stores_train, self.train_index, self.train_probs, self.samples_per_epoch,
-                                   float(self.embedding.paired_crop_p), int(self.otf.seed), self.chunk_size)
+                                   float(self.embedding.paired_crop_p), int(self.otf.seed), self.chunk_size,
+                                   float(self.embedding.max_instance_repeats))

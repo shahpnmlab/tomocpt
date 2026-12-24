@@ -304,3 +304,11 @@ Plan `docs/pretraining_overhaul_plan.md`, spec `.claude/agents/11_AGENT_SHAPE_EM
   4. After the merge: `pytest tests/gate11 tests/gate10 tests/gate3 -m "not slow"` and `pytest tests/gate11 -m slow`.
   5. Push `v2-feat/shape-embedding`; delete `v2-feat/eigen-select`. `v2-dev` and `main` are not touched.
   Not a condition: the pre-training run. The option is off by default; if the run shows no gain, the option and the recipe line are removed.
+- [ ] 11h. Joint DS-10490 + CZII shape-embedding pre-training, up to 100 epochs with early stopping (human request 24 Dec 2026).
+  Data: `experiments/prepare_embed_joint.py` (CZII TS_73_6, TS_86_3, TS_99_9; the ribosome and thyroglobulin share the DS-10490
+  classes 5 and 103, four new classes 133-136). A species held by several datasets is drawn equally from each
+  (`draw_instance_crops`). Early stopping: smoothed validation loss on the 20 DS-10490 validation tomograms, 0.7 % relative,
+  patience 10. Run: `benchmarks/out/embed_joint_20261224/` (`decoder2_upsampling=interpolate`, `feature_size` 48).
+  Compare with `denoised_fs48` (F1, whitened): CZII on the 4 held-out tomograms at k = 5: `head` 0.232, `dec2` 0.229
+  (`baseline_czii4/`); DS-10490 held-out species at k = 20: 0.140 and 0.142. The 20-epoch run of 11g was stopped in epoch 0 for this one,
+  so the effect of the upsampling alone is not measured.

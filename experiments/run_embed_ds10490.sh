@@ -2,6 +2,8 @@
 # Gate 11c: shape-embedding pre-training on DS-10490 (32 held-out species), then the probe on DS-10490 and CZII.
 # Reads the tomogram store of the boss run (experiments/run_boss_ds10490.sh) as it is, or the one in $BOSS.
 # DS10490_TOMOS: other DS-10490 tomograms for the probe (e.g. data/filaments/10490/tomograms_denoised).
+# CZII_TOMOS: folder of CZII tomograms for the probe, needed when others were trained on (experiments/prepare_embed_joint.py);
+# scored at k = 1 and 5, because few tomograms do not hold 20 references of every species.
 # decoder2 upsamples by interpolation (no checkerboard in the embeddings, plan 5.9); override with
 # network.SwinUNETR.decoder2_upsampling=transposed.
 # Usage: experiments/run_embed_ds10490.sh <out dir> [key=value overrides of `tomocpt train`]
@@ -27,4 +29,4 @@ P
 $PY -W ignore -m tomocpt.main train --config_file "$OUT/config.yaml" "$@" 2>&1 | tee "$OUT/train.log"
 CKPT=$(ls -t "$OUT"/model/embed/checkpoints/*.ckpt | head -1)
 $PY -W ignore benchmarks/embed_probe.py --ckpt "$CKPT" --dataset ds10490 --n_test 40 --arms model --heldout "$HELD" ${DS10490_TOMOS:+--tomo_dir "$DS10490_TOMOS"} --out "$OUT/probe_ds10490"
-$PY -W ignore benchmarks/embed_probe.py --ckpt "$CKPT" --dataset czii --arms model --out "$OUT/probe_czii"
+$PY -W ignore benchmarks/embed_probe.py --ckpt "$CKPT" --dataset czii ${CZII_TOMOS:+--tomo_dir "$CZII_TOMOS" --ks 1,5} --arms model --out "$OUT/probe_czii"

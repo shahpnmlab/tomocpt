@@ -174,7 +174,9 @@ weights transfer without change, and one 64³ forward pass yields a stride-2 emb
   `class_available`).
 - **Run split:** reuse the boss split (`benchmarks/out/boss_20261122/split.json`: 239 / 20 / 40)
   so the numbers are comparable with the boss picker.
-- **Real data:** CZII stays out of pre-training entirely. It is the transfer benchmark.
+- **Real data:** CZII stays out of pre-training entirely. It is the transfer benchmark. *(Changed by human decision,
+  24 Dec 2026, TODO 11h: TS_73_6, TS_86_3 and TS_99_9 are trained on; the other four stay the benchmark. All six CZII
+  species are then seen species, so unseen species are measured on DS-10490 only.)*
   Apo-ferritin, β-galactosidase and β-amylase are not in DS-10490, so CZII also gives a
   real-data unseen-species test.
 
