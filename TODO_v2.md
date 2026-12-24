@@ -312,3 +312,6 @@ Plan `docs/pretraining_overhaul_plan.md`, spec `.claude/agents/11_AGENT_SHAPE_EM
   Compare with `denoised_fs48` (F1, whitened): CZII on the 4 held-out tomograms at k = 5: `head` 0.232, `dec2` 0.229
   (`baseline_czii4/`); DS-10490 held-out species at k = 20: 0.140 and 0.142. The 20-epoch run of 11g was stopped in epoch 0 for this one,
   so the effect of the upsampling alone is not measured.
+  Fine-tuning queued behind it (human request 24 Dec 2026), `finetune/queue.sh`: CZII pickers (`benchmarks/embed_finetune.py`, 2 training + 1
+  validation tomogram out of TS_73_6, TS_86_3, TS_99_9, tested on the other four), 3 seeds each, from the joint pre-training, from
+  `denoised_fs48`, and from scratch. The joint pre-training has also seen the validation tomogram; the test tomograms are unseen by all.
