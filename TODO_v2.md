@@ -295,7 +295,7 @@ Plan `docs/pretraining_overhaul_plan.md`, spec `.claude/agents/11_AGENT_SHAPE_EM
 - [ ] 11g whitening and interpolated upsampling (human go-ahead 24 Dec 2026; plan 5.9), branch `v2-feat/eigen-select`. Whitened reference
   picking: CZII F1 0.242 -> 0.286 (`head`), 0.238 -> 0.292 (`decoder2`), 7 of 7 tomograms; DS-10490 held-out 0.138 -> 0.140. Open: a 20-epoch
   pre-training with `decoder2_upsampling=interpolate` against the 5.8 run (`experiments/run_embed_ablation.sh`, about 6 h), judged on whitened features.
-  **Plan to merge into `v2-feat/shape-embedding`:**
+  Merged 24 Dec 2026 (59f89d8). **Plan followed to merge into `v2-feat/shape-embedding`:**
   1. Conditions: fast suite without new failures; the default probe reproduces the plan 5.9 numbers on CZII and DS-10490; human review of
      the diff, above all the four files under `tomocpt/` (default = legacy network).
   2. `v2-feat/shape-embedding` has not moved since the branch point (9c37a08): check with `git rev-list --count v2-feat/eigen-select..v2-feat/shape-embedding`
