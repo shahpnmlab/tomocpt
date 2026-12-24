@@ -158,6 +158,7 @@ The network config
 | `train.network.SwinUNETR.feature_size` | advanced | int | `36` | SwinUNETR width (multiple of 12); must match a checkpoint to fine-tune from |
 | `train.network.SwinUNETR.use_v2` | advanced | bool | `true` | MONAI SwinUNETR v2 (extra residual convolution blocks in the encoder) |
 | `train.network.SwinUNETR.use_checkpoint` | advanced | bool | `true` | Gradient checkpointing of the Swin blocks; with True it is switched off automatically when memory allows (picking on a GPU); False never checkpoints |
+| `train.network.SwinUNETR.decoder2_upsampling` | advanced | one of: transposed, interpolate | `transposed` | Upsampling into decoder2, whose output gives the embeddings: transposed (MONAI; leaves a voxel checkerboard in the embeddings) or interpolate (1x1x1 convolution, then trilinear); must match a checkpoint to fine-tune from |
 
 ### train.augmentation
 

@@ -484,7 +484,7 @@ widened to `feature_size` 48 (73 M parameters, 41 M at 36). Both changes in one 
 - Validation kNN on training species still rises at epoch 20 (0.367); held-out levels off near 0.35.
 - This run is the new baseline.
 
-### 5.9 Selecting embedding directions (24 Dec 2026, `benchmarks/embed_select.py`, `benchmarks/out/embed_select_20261224/`)
+### 5.9 Selecting embedding directions (24 Dec 2026, `benchmarks/out/embed_select_20261224/`; code of the failed arms: commit 08d864b)
 
 Evaluation only, on the 5.8 checkpoint: keep m eigen-directions of the centred embedding (covariance of the reference runs),
 renormalise, pick by cosine. m from {4, 8, 16, 32, all} by the calibration runs' macro F1 (DS-10490: training species only).
@@ -518,6 +518,13 @@ extra missing wedge and noise x share of the map's power at particle scale; `whi
   Removing the direction gives about half the gain and is below `whiten` on both features (intervals exclude 0), so whitening stays a
   post-processing step and the result does not justify a retraining. The per-position mean alone gives nothing; before whitening it adds
   +0.015 [+0.001, +0.031] / +0.004 [-0.017, +0.023], inconclusive.
+- The checkerboard comes from the network, not from stitching (`stitching/`): it fills 87 % of the first direction in single patches, moves with
+  the patch, and has a period of 2 map voxels (stitching: 16). It appears in the transposed convolution (kernel 2, stride 2) of `decoder2`, the only
+  stage whose output keeps it (32 % of the variance; `decoder3`, `decoder1` and the heatmap 0.1 % or less).
+- **Changes (human decision, 24 Dec 2026).** `embed_probe` reports `head_c`, `head_w`, `dec2_w` by default (`_w` = whitened) and
+  `embed_false_picks` uses `head_w`; the direction-selection arms are removed. New field `network.SwinUNETR.decoder2_upsampling`:
+  `transposed` (default, every existing checkpoint) or `interpolate` (1x1x1 convolution, then trilinear), which the pre-training recipe
+  `experiments/run_embed_ds10490.sh` switches on. Its effect on picking is **not measured**: it needs a pre-training run.
 - Exploratory, one tomogram (TS_6_6, chosen after looking at the picture): direction 16 (1 % of the variance) separates the
   labelled centres of all six species from random background (mean AUC 0.90, best of 128). It also responds to membranes.
 - Method notes: the training wedge has one fixed angle (45 degrees), so the two degraded copies draw wedge blend and noise per 64^3 patch

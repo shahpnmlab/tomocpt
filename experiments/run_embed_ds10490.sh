@@ -2,6 +2,8 @@
 # Gate 11c: shape-embedding pre-training on DS-10490 (32 held-out species), then the probe on DS-10490 and CZII.
 # Reads the tomogram store of the boss run (experiments/run_boss_ds10490.sh) as it is, or the one in $BOSS.
 # DS10490_TOMOS: other DS-10490 tomograms for the probe (e.g. data/filaments/10490/tomograms_denoised).
+# decoder2 upsamples by interpolation (no checkerboard in the embeddings, plan 5.9); override with
+# network.SwinUNETR.decoder2_upsampling=transposed.
 # Usage: experiments/run_embed_ds10490.sh <out dir> [key=value overrides of `tomocpt train`]
 set -euo pipefail
 OUT=$1; shift
@@ -19,6 +21,7 @@ for k in ("particles", "discriminative", "chunk_sampling", "repeat_factor_thresh
     t.pop(k, None)
 t.update(mode="embedding", model_dir=f"{out}/model", experiment_name="embed", lr_warmup_steps=1024, n_epochs=60,
          embedding={"heldout_species": held, "embed_dim": 128})
+t.setdefault("network", {}).setdefault("SwinUNETR", {})["decoder2_upsampling"] = "interpolate"  # plan 5.9
 yaml.safe_dump(c, open(f"{out}/config.yaml", "w"), sort_keys=False, width=10 ** 9)
 P
 $PY -W ignore -m tomocpt.main train --config_file "$OUT/config.yaml" "$@" 2>&1 | tee "$OUT/train.log"

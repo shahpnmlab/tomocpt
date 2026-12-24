@@ -7,6 +7,7 @@ Spec: `.claude/agents/11_AGENT_SHAPE_EMBEDDING.md`. Written from the spec before
 |---|---|
 | `test_g11a_sampler.py`, `test_g11a_targets.py` | C1-C9: sampling, crops, objects after augmentation, anchors, negative map |
 | `test_g11b_model.py` | C10-C16: loss weights, DDP gradients, held-out objects, refusals, transfer, `train()`, resume |
+| `test_g11g_whitening_upsampling.py` | whitened probe features (reference runs only); `decoder2_upsampling`: legacy default, no checkerboard, transfer |
 | `test_g11b_learning.py` (slow, GPU, 3.5 min) | C17: eight shapes, two held out |
 
 C17 measurements (RTX A6000, 600 steps of 8 crops):
