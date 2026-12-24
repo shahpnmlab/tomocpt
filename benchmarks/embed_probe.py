@@ -10,7 +10,9 @@ Arms (``--arms``):
   around each centre). It checks the coordinate chain and gives the ceiling of stride-2 localisation.
 
 Features: ``head`` (contrastive head, plain cosine), ``head_c`` and ``dec2_c`` (head and ``decoder2``
-output after subtraction of the mean embedding of the reference tomograms).
+output after subtraction of the mean embedding of the reference tomograms), ``head_w`` and ``dec2_w`` (centred, then
+whitened with the covariance of the reference tomograms; the recommended ones for picking, plan 5.9). Default:
+``head_c`` (comparable with earlier reports), ``head_w``, ``dec2_w``.
 
 Protocol. Runs are split into reference, calibration and test runs (disjoint). For a species, the
 reference is the median embedding of ``k`` random centres of the reference runs (``--draws`` draws).
@@ -55,7 +57,10 @@ from benchmarks.ssl_probe import DEFAULT_DIAMETERS, DEFAULT_NAMES, parse_classes
 
 PATCH = 64
 MAX_PEAKS = 12000  # strongest local maxima kept per cosine map
-FEATURES = ("head", "head_c", "dec2_c")
+FEATURES = ("head", "head_c", "dec2_c", "head_w", "dec2_w")
+DEFAULT_FEATURES = "head_c,head_w,dec2_w"
+SHRINK = 0.1           # whitening: share of the mean eigenvalue added to every eigenvalue
+CHUNK = 1 << 21        # voxels per matrix product
 
 
 class Species(NamedTuple):
@@ -68,6 +73,54 @@ class Run(NamedTuple):
     name: str
     path: Path
     coords: Dict[int, np.ndarray]  # species number -> [N, 3] zyx, native voxels
+
+
+class Centring(NamedTuple):
+    """``x -> unit(x - mean)``, with ``white`` also ``-> unit(white x)``, for embeddings ``[E]`` (fitted on reference runs)."""
+    mean: torch.Tensor
+    white: Optional[torch.Tensor] = None  # [E, E]
+
+    def rows(self, x: torch.Tensor) -> torch.Tensor:
+        """Embeddings ``[N, E]``."""
+        return self.whiten(F.normalize(x - self.mean, dim=1))
+
+    def whiten(self, x: torch.Tensor) -> torch.Tensor:
+        """Already centred embeddings ``[N, E]``."""
+        return x if self.white is None else F.normalize(x @ self.white, dim=1)
+
+    def reference(self, x: torch.Tensor) -> torch.Tensor:
+        """Reference embedding ``[E]`` of the examples ``[k, E]``: the median of the centred examples, then whitened."""
+        q = F.normalize(F.normalize(x - self.mean, dim=1).median(dim=0).values, dim=0)
+        return self.whiten(q[None])[0]
+
+    def map(self, m: torch.Tensor) -> torch.Tensor:
+        """A float map ``[E, d, h, w]``."""
+        m = m - self.mean[:, None, None, None]
+        m /= m.norm(dim=0, keepdim=True).clamp_min(1e-6)
+        if self.white is not None:
+            flat = m.view(m.shape[0], -1)
+            for s in range(0, flat.shape[1], CHUNK):
+                x = self.white @ flat[:, s:s + CHUNK]
+                flat[:, s:s + CHUNK] = x / x.norm(dim=0, keepdim=True).clamp_min(1e-6)
+        return m
+
+
+def whitening_matrix(maps: Sequence[torch.Tensor], mean: torch.Tensor) -> torch.Tensor:
+    """``V diag(1 / sqrt(l + SHRINK mean(l))) V^T`` ``[E, E]`` of the covariance ``V diag(l) V^T`` of the centred, renormalised
+    embeddings over all voxels of ``maps``."""
+    e, dev = len(mean), mean.device
+    n, s1, s2 = 0, torch.zeros(e, dtype=torch.float64, device=dev), torch.zeros(e, e, dtype=torch.float64, device=dev)
+    for m in maps:
+        flat = m.flatten(1)
+        for s in range(0, flat.shape[1], CHUNK):
+            x = flat[:, s:s + CHUNK].to(dev).float() - mean[:, None]
+            x /= x.norm(dim=0, keepdim=True).clamp_min(1e-6)
+            n += x.shape[1]
+            s1 += x.sum(1, dtype=torch.float64)
+            s2 += (x @ x.T).double()
+    lam, v = torch.linalg.eigh(s2 / n - torch.outer(s1, s1) / n ** 2)
+    lam = lam.clamp_min(0)
+    return ((v * (lam + SHRINK * lam.mean()).rsqrt()) @ v.T).float()
 
 
 class LevelMap(NamedTuple):
@@ -283,9 +336,10 @@ class Probe:
         self.device, self.seed, self.ks, self.draws, self.cap = device, seed, list(ks), draws, per_run_cap
         self.cache: Dict[str, List[LevelMap]] = {}
         self.centres: Dict[str, Dict[str, Dict[int, np.ndarray]]] = {}  # feature -> run -> species -> [n, E]
+        self._white: Dict = {}  # (feature, level, reference runs) -> whitening matrix
 
     def embed(self, arm: str, emb, names: Sequence[str]) -> None:
-        self.cache, self.centres = {}, {}
+        self.cache, self.centres, self._white = {}, {}, {}
         for n, name in enumerate(names):
             t0 = time.time()
             run, maps = self.runs[name], []
@@ -321,17 +375,32 @@ class Probe:
         return torch.stack([self.cache[r][li].maps[base].to(self.device).float().mean(dim=(1, 2, 3))
                             for r in refs]).mean(0)
 
+    def centring(self, feat: str, li: int, refs: Sequence[str]) -> Optional[Centring]:
+        """The transform of ``feat`` at level ``li``, fitted on the runs ``refs`` only; None for a plain feature."""
+        base, _, kind = feat.partition("_")
+        if not kind:
+            return None
+        mean = self._mean_embedding(base, li, refs)
+        if kind == "c":
+            return Centring(mean)
+        key = (base, li, tuple(refs))
+        if key not in self._white:
+            self._white[key] = whitening_matrix([self.cache[r][li].maps[base] for r in refs], mean)
+        return Centring(mean, self._white[key])
+
     def features(self) -> List[str]:
         have = next(iter(self.cache.values()))[0].maps
-        return [f for f in FEATURES if f.split("_")[0] in have and not (f == "head_c" and len(have) == 1)]
+        if len(have) == 1:  # painted (oracle) maps: the ceiling needs the plain feature only
+            return ["head"]
+        return [f for f in FEATURES if f.split("_")[0] in have]
 
     def picking(self, feat: str, splits: Sequence[Tuple[Sequence[str], Sequence[str], Sequence[str]]]) -> Dict:
         """Pooled test scores per species and k over ``(reference, calibration, test)`` splits."""
-        base, centred = feat.split("_")[0], feat.endswith("_c")
+        base = feat.split("_")[0]
         test: Dict = {}   # (species, k, draw) -> list over runs of (score, tp, kept at f1 thr, kept at f4 thr)
         for si, (refs, cal, tests) in enumerate(splits):
             rng = np.random.default_rng([self.seed, 1000 + si])
-            means = [self._mean_embedding(base, li, refs) if centred else None for li in range(len(self.levels))]
+            means = [self.centring(feat, li, refs) for li in range(len(self.levels))]
             queries: List[List[Tuple[Tuple[int, int, int], torch.Tensor]]] = [[] for _ in self.levels]
             for s in self.species:
                 li = self.level_of[s.number]
@@ -342,9 +411,8 @@ class Probe:
                         continue
                     for d in range(self.draws):
                         e = torch.from_numpy(pool[rng.choice(len(pool), k, replace=False)]).to(self.device).float()
-                        if centred:
-                            e = F.normalize(e - means[li], dim=1)
-                        queries[li].append(((s.number, k, d), F.normalize(e.median(dim=0).values, dim=0)))
+                        q = F.normalize(e.median(dim=0).values, dim=0) if means[li] is None else means[li].reference(e)
+                        queries[li].append(((s.number, k, d), q))
             found: Dict = {}
             for name in list(cal) + list(tests):
                 t0 = time.time()
@@ -385,8 +453,7 @@ class Probe:
         lm, run = self.cache[name][li], self.runs[name]
         m = lm.maps[base].to(self.device).float()
         if mean is not None:
-            m = m - mean[:, None, None, None]
-            m /= m.norm(dim=0, keepdim=True).clamp_min(1e-6)
+            m = mean.map(m)
         shape, flat = m.shape[1:], m.flatten(1)
         diam = {s.number: s.diameter_ang for s in self.species}
         truth = {}
@@ -426,12 +493,12 @@ class Probe:
         ``name_acc`` (share of those hits whose nearest reference among the level's species is the right one),
         and ``f1``, ``precision``, ``recall`` of the picks (objectness peak above threshold, named as the species,
         cosine above the species' F1 threshold of the calibration runs). Also the class-agnostic ``find`` summary."""
-        base, centred = feat.split("_")[0], feat.endswith("_c")
+        base = feat.split("_")[0]
         per: Dict[int, Dict[str, List[float]]] = {}
         agnostic = []
         for si, (refs, cal, tests) in enumerate(splits):
             rng = np.random.default_rng([self.seed, 2000 + si])
-            means = [self._mean_embedding(base, li, refs) if centred else None for li in range(len(self.levels))]
+            means = [self.centring(feat, li, refs) for li in range(len(self.levels))]
             for li, lv in enumerate(self.levels):
                 names = [s.number for s in self.species if self.level_of.get(s.number) == li]
                 pools = {}
@@ -449,8 +516,8 @@ class Probe:
                     matched, n_true = self._match_species(name, li, xyz)
                     m = lm.maps[base]
                     z = sample_at(m, xyz, self.device) if len(xyz) else torch.zeros(0, m.shape[0], device=self.device)
-                    if centred:
-                        z = F.normalize(z - means[li], dim=1)
+                    if means[li] is not None:
+                        z = means[li].rows(z)
                     rows[name] = (score, matched, n_true, z)
                 # class-agnostic objectness threshold from the calibration runs (all species of the level)
                 sc = np.concatenate([rows[r][0] for r in cal])
@@ -464,9 +531,7 @@ class Probe:
                     q = []
                     for c in order:
                         e = torch.from_numpy(pools[c][rng.choice(len(pools[c]), k, replace=False)]).to(self.device).float()
-                        if centred:
-                            e = F.normalize(e - means[li], dim=1)
-                        q.append(F.normalize(e.median(dim=0).values, dim=0))
+                        q.append(F.normalize(e.median(dim=0).values, dim=0) if means[li] is None else means[li].reference(e))
                     q = torch.stack(q)
                     named = {}
                     for name, (s_, m_, n_, z) in rows.items():
@@ -510,7 +575,7 @@ class Probe:
         from sklearn.linear_model import LogisticRegression
         from sklearn.metrics import adjusted_mutual_info_score
 
-        base, centred = feat.split("_")[0], feat.endswith("_c")
+        base = feat.split("_")[0]
         rng = np.random.default_rng([self.seed, 7])
         levels = []
         for li in range(len(self.levels)):
@@ -536,10 +601,13 @@ class Probe:
                 xb, yb = xb[keep], yb[keep]
                 if len(np.unique(ya)) < 2:
                     continue
-                if centred:
-                    mu = self._mean_embedding(base, li, train).cpu().numpy()
+                centring = self.centring(feat, li, train)
+                if centring is not None:
+                    mu = centring.mean.cpu().numpy()
                     xa, xb = (x - mu for x in (xa, xb))
                     xa, xb = (x / np.linalg.norm(x, axis=1, keepdims=True) for x in (xa, xb))
+                    if centring.white is not None:
+                        xa, xb = (centring.whiten(torch.from_numpy(x).to(self.device)).cpu().numpy() for x in (xa, xb))
                 nn = np.argsort(-(xb @ xa.T), axis=1)[:, :5]
                 knn = np.array([np.bincount(ya[r]).argmax() for r in nn])
                 sd = xa.std(0) + 1e-6
@@ -687,7 +755,7 @@ def main(argv=None) -> None:
     p.add_argument("--two_step", action="store_true",
                    help="also pick in two steps (objectness peaks, then the nearest reference); shape-embedding checkpoints")
     p.add_argument("--two_step_k", type=int, default=20)
-    p.add_argument("--features", default=None, help="comma-separated subset of " + ",".join(FEATURES))
+    p.add_argument("--features", default=DEFAULT_FEATURES, help="comma-separated subset of " + ",".join(FEATURES))
     args = p.parse_args(argv)
     ds = args.dataset == "ds10490"
     args.tomo_dir = args.tomo_dir or REPO / ("data/filaments/10490/tomograms_denoised" if ds else "data/czii/tomograms")
@@ -720,7 +788,7 @@ def main(argv=None) -> None:
         del emb
         torch.cuda.empty_cache()
         res = {}
-        for feat in [f for f in probe.features() if args.features is None or f in args.features.split(",")]:
+        for feat in [f for f in probe.features() if arm == "oracle" or f in args.features.split(",")]:
             org = probe.organisation(feat, folds)
             pick = probe.picking(feat, splits)
             res[feat] = {"organisation": org, "picking_summary": summarise(pick, ks), "picking": pick}

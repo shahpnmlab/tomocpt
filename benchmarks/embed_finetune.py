@@ -26,6 +26,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import torch
 
 REPO = Path(__file__).resolve().parents[1]
 for p in (REPO, REPO / "tests"):
@@ -89,6 +90,9 @@ def main(argv=None) -> None:
     out = args.out.resolve()
     data, tests = split_by_tomogram(REPO / "data/czii/tomograms", REPO / "data/czii/coords/all_objects.star",
                                     args.test_tomos.split(","), out / "data")
+    with isolated_main_config():  # every arm gets the architecture of the checkpoint
+        net = torch.load(str(args.ckpt), map_location="cpu", weights_only=False)["hyper_parameters"]["config"].train.network.SwinUNETR
+        swin = {"feature_size": int(net.feature_size), "decoder2_upsampling": str(getattr(net.decoder2_upsampling, "value", net.decoder2_upsampling))}
     classes, stems = parse_classes(DEFAULT_DIAMETERS, DEFAULT_NAMES), tomogram_stems(data.tomo_dir)
     runs = []
     for n in args.n_train.split(","):
@@ -98,7 +102,7 @@ def main(argv=None) -> None:
             run_dir = out / f"n{n}_seed{seed}"
             subset = subset_trainset(data.tomo_dir, data.star_path, chosen, run_dir / "train")
             base = TrainSettings(n_epochs=args.epochs, batch_size=args.batch_size, seed=seed, n_cpus=8,
-                                 calibration_min_particles=20, class_head="softmax", extra=recipe(args.samples))
+                                 calibration_min_particles=20, class_head="softmax", swin=swin, extra=recipe(args.samples))
             row = {"n_train": n, "seed": seed, "tomograms": chosen, "arms": {}}
             runs.append(row)
             for arm in args.arms.split(","):

@@ -90,6 +90,11 @@ every channel) as for a one-channel source, and `contrastive_head` when the pick
 proxies and `heldout` are dropped. Differential LR as for every fine-tune. `fine_tune_from` in embedding mode accepts embedding
 checkpoints only; `resume_from` resumes.
 
+### Upsampling into `decoder2` (24 Dec 2026)
+`network.SwinUNETR.decoder2_upsampling`: `transposed` (default, weights and output of the legacy network) or `interpolate`
+(`networks/swinunetr.InterpolateUpsample`). The state-dict keys differ (`decoder2.transp_conv.conv` / `.proj`). A picker fine-tuned from an embedding
+checkpoint must set the checkpoint's value, else `ValueError` (as for `feature_size`, nothing is adopted silently).
+
 ### Pass criteria
 | Id | Criterion |
 |---|---|
@@ -104,5 +109,5 @@ checkpoints only; `resume_from` resumes.
 
 ## Allowed write paths
 The modules above, `tomocpt/defaultConfigs/train_config.py` (mode, `embedding`), `tomocpt/networks/baseModel.py` (`build_model`),
-`tomocpt/training/{discriminative,helpers,run}.py`, `docs/options.md` (generated), `tests/gate11/**`, `benchmarks/embed_probe.py`, `experiments/configs/ds10490_heldout_species.json`,
+`tomocpt/training/{discriminative,helpers,run}.py`, `tomocpt/networks/swinunetr.py`, `tomocpt/defaultConfigs/{network_config,models/swinunetr_config}.py` (`decoder2_upsampling`), `docs/options.md` (generated), `tests/gate11/**`, `benchmarks/embed_probe.py`, `experiments/configs/ds10490_heldout_species.json`,
 `docs/pretraining_overhaul_plan.md`, `TODO_v2.md`.

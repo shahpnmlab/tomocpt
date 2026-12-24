@@ -1,6 +1,6 @@
 """Where do the wrong picks of the shape-embedding probe land? (Gate 11c; no training.)
 
-Repeats the reference picking of ``benchmarks/embed_probe.py`` (feature ``head_c``, same splits, references and
+Repeats the reference picking of ``benchmarks/embed_probe.py`` (feature ``head_w``, whitened, or ``--feature``; same splits, references and
 thresholds) and puts every accepted pick (score above the F1 threshold of the calibration runs) in one category,
 the first that applies (``R`` = radius of the object):
 
@@ -120,8 +120,7 @@ class FalsePicks(Probe):
         cats = self.splits_seen[-1][1]
         lm, run = self.cache[name][li], self.runs[name]
         pts, rad, num, masks, shape = self._scene(name)
-        m = lm.maps[base].to(self.device).float() - mean[:, None, None, None]
-        m /= m.norm(dim=0, keepdim=True).clamp_min(1e-6)
+        m = mean.map(lm.maps[base].to(self.device).float())
         dims, flat = m.shape[1:], m.flatten(1)
         rng = torch.Generator().manual_seed(0)
         uniform = (torch.rand(4000, 3, generator=rng) * torch.tensor(shape)).to(self.device)
@@ -209,6 +208,7 @@ def main(argv=None) -> None:
     p.add_argument("--n_ref", type=int, default=10)
     p.add_argument("--n_cal", type=int, default=10)
     p.add_argument("--n_test", type=int, default=40)
+    p.add_argument("--feature", default="head_w", choices=["head_c", "dec2_c", "head_w", "dec2_w"])
     p.add_argument("--mask_tol", type=float, default=30.0)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--tomo_dir", type=Path, default=None, help="tomograms (default: the dataset's usual folder)")
@@ -228,9 +228,9 @@ def main(argv=None) -> None:
     probe = FalsePicks(species, runs, levels, device, 0, [1, 5, K], 3, mask_tol=args.mask_tol,
                        mask_dir=REPO / "data/filaments/10490/masks" if ds else None)
     probe.embed("model", PickerEmbedder(args.ckpt, device), list(runs))
-    probe.picking("head_c", splits)
+    probe.picking(args.feature, splits)
     per = probe.analyse(splits)
-    rep = {"ckpt": str(args.ckpt), "dataset": args.dataset, "names": {s.number: s.name for s in species},
+    rep = {"ckpt": str(args.ckpt), "dataset": args.dataset, "feature": args.feature, "names": {s.number: s.name for s in species},
            "all": macro(per), "per_species": per}
     if args.heldout:
         held = set(json.loads(args.heldout.read_text())["heldout"])

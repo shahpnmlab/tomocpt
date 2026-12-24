@@ -448,6 +448,10 @@ def _fine_tune_into_v2(checkpoint_path, lr, state_dict, constants_dict, checkpoi
         # SSL v2 source into an unconditioned picker: its FiLM weights have no place there.
         weights = {k: v for k, v in weights.items() if not k.startswith("cond.")}
         logging.info("Source conditioning weights (cond.*) dropped: the picker is not scale-conditioned.")
+    interpolates = "decoder2.transp_conv.proj.weight"
+    if (interpolates in weights) != (interpolates in network.state_dict()):
+        raise ValueError(f"{checkpoint_path} was trained with network.SwinUNETR.decoder2_upsampling="
+                         f"{'interpolate' if interpolates in weights else 'transposed'}: set the same value for this run")
 
     source_is_v2 = from_picking and _model_architecture(checkpoint_config)[1] is not None
     if source_is_v2 and model.is_pipeline_v2():

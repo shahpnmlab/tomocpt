@@ -484,6 +484,53 @@ widened to `feature_size` 48 (73 M parameters, 41 M at 36). Both changes in one 
 - Validation kNN on training species still rises at epoch 20 (0.367); held-out levels off near 0.35.
 - This run is the new baseline.
 
+### 5.9 Selecting embedding directions (24 Dec 2026, `benchmarks/out/embed_select_20261224/`; code of the failed arms: commit 08d864b)
+
+Evaluation only, on the 5.8 checkpoint: keep m eigen-directions of the centred embedding (covariance of the reference runs),
+renormalise, pick by cosine. m from {4, 8, 16, 32, all} by the calibration runs' macro F1 (DS-10490: training species only).
+`diversity` is the score of Uddin et al. (CVPR 2026) alone, not their merging procedure; `repeat_scale` = repeatability under an
+extra missing wedge and noise x share of the map's power at particle scale; `whiten` keeps every direction, scaled by
+1 / sqrt(eigenvalue + 0.1 x mean eigenvalue). The baseline of 5.8 was reproduced exactly on both datasets first.
+
+| `head_c`, k = 20 | CZII F1 / F4 | CZII F1 - all [95 %] | CZII background share | tomograms better | DS-10490 held-out F1 | training F1 | 5-NN CZII; held-out / training |
+|---|---|---|---|---|---|---|---|
+| all | 0.242 / 0.410 | | 0.594 | | 0.138 | 0.153 | 0.798; 0.351 / 0.378 |
+| variance, random (5 orders), diversity | 0.242 / 0.410 | 0.000 | 0.594 | 0 of 7 | 0.138 | 0.153 | 0.798; 0.351 / 0.378 |
+| repeat_scale | 0.240 / 0.387 | -0.002 [-0.047, +0.047] | 0.569 | 2 of 7 | 0.138 | 0.153 | 0.788; 0.351 / 0.378 |
+| **whiten** | **0.286 / 0.456** | **+0.044 [+0.001, +0.092]** | 0.551 | 7 of 7 | 0.140 | 0.157 | 0.817; 0.339 / 0.373 |
+
+`dec2_c`: whiten 0.292 against 0.238 on CZII (+0.054 [+0.007, +0.112], 7 of 7) and 0.142 against 0.133 on DS-10490 held-out species
+(+0.008 [+0.004, +0.013]); repeat_scale +0.006 [-0.009, +0.023] and 0.000.
+
+- **`repeat_scale` fails the rule** fixed before the run (CZII F1 at least +0.03, better on 5 of 7 tomograms, above `whiten`). Dropping
+  directions does not help with any ranking: the calibration runs nearly always keep all of them, and no m beats `all` by more
+  than 0.003 on the test runs (diagnostic). The diversity score is dropped as well.
+- **`whiten`, the simpler method, is recommended for reference picking.** It meets every number of the rule set for `repeat_scale`. The
+  size of the gain is uncertain: 6 species, 7 tomograms, interval nearly touching 0. On DS-10490 it changes little.
+- The first direction is a voxel checkerboard, a decoder artefact with 45 % (CZII) and 38 % (DS-10490, 6.8 A) of the variance and a
+  repeatability of 1.00. It explains only part of the whitening gain. Follow-up on CZII (`embed_select_20261224/three_way/`, same
+  splits and draws, nothing tuned), F1 for `head_c` / `dec2_c`:
+
+  | all | without the first direction | mean per position of the 2x2x2 map cell | whiten | per-position mean + whiten |
+  |---|---|---|---|---|
+  | 0.242 / 0.238 | 0.270 / 0.261 | 0.239 / 0.236 | 0.286 / 0.292 | 0.301 / 0.297 |
+
+  Removing the direction gives about half the gain and is below `whiten` on both features (intervals exclude 0), so whitening stays a
+  post-processing step and the result does not justify a retraining. The per-position mean alone gives nothing; before whitening it adds
+  +0.015 [+0.001, +0.031] / +0.004 [-0.017, +0.023], inconclusive.
+- The checkerboard comes from the network, not from stitching (`stitching/`): it fills 87 % of the first direction in single patches, moves with
+  the patch, and has a period of 2 map voxels (stitching: 16). It appears in the transposed convolution (kernel 2, stride 2) of `decoder2`, the only
+  stage whose output keeps it (32 % of the variance; `decoder3`, `decoder1` and the heatmap 0.1 % or less).
+- **Changes (human decision, 24 Dec 2026).** `embed_probe` reports `head_c`, `head_w`, `dec2_w` by default (`_w` = whitened) and
+  `embed_false_picks` uses `head_w`; the direction-selection arms are removed. New field `network.SwinUNETR.decoder2_upsampling`:
+  `transposed` (default, every existing checkpoint) or `interpolate` (1x1x1 convolution, then trilinear), which the pre-training recipe
+  `experiments/run_embed_ds10490.sh` switches on. Its effect on picking is **not measured**: it needs a pre-training run.
+- Exploratory, one tomogram (TS_6_6, chosen after looking at the picture): direction 16 (1 % of the variance) separates the
+  labelled centres of all six species from random background (mean AUC 0.90, best of 128). It also responds to membranes.
+- Method notes: the training wedge has one fixed angle (45 degrees), so the two degraded copies draw wedge blend and noise per 64^3 patch
+  as in training; the noise, off in training, uses its configured range (std up to 0.1). The median reference is taken before the
+  projection, because a median depends on the axes. Diversity tiles are 32 x 32 map voxels.
+
 ## 6. Code plan
 
 | Area | Change |

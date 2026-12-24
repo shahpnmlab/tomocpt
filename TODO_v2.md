@@ -292,3 +292,15 @@ Plan `docs/pretraining_overhaul_plan.md`, spec `.claude/agents/11_AGENT_SHAPE_EM
   Result (16 Dec 2026, plan 5.6): on DS-10490 both steps are weak; naming is the weaker. Objectness finds 0.55 of each
   species' particles (macro; 0.31 of all particles), and the found ones are named right 0.16 (held-out) / 0.23-0.28
   (training). On CZII naming is good (0.65-0.85) and finding is weak (0.17-0.25).
+- [ ] 11g whitening and interpolated upsampling (human go-ahead 24 Dec 2026; plan 5.9), branch `v2-feat/eigen-select`. Whitened reference
+  picking: CZII F1 0.242 -> 0.286 (`head`), 0.238 -> 0.292 (`decoder2`), 7 of 7 tomograms; DS-10490 held-out 0.138 -> 0.140. Open: a 20-epoch
+  pre-training with `decoder2_upsampling=interpolate` against the 5.8 run (`experiments/run_embed_ablation.sh`, about 6 h), judged on whitened features.
+  **Plan to merge into `v2-feat/shape-embedding`:**
+  1. Conditions: fast suite without new failures; the default probe reproduces the plan 5.9 numbers on CZII and DS-10490; human review of
+     the diff, above all the four files under `tomocpt/` (default = legacy network).
+  2. `v2-feat/shape-embedding` has not moved since the branch point (9c37a08): check with `git rev-list --count v2-feat/eigen-select..v2-feat/shape-embedding`
+     (must be 0; otherwise merge it into `v2-feat/eigen-select` first and repeat step 1).
+  3. `git switch v2-feat/shape-embedding && git merge --no-ff v2-feat/eigen-select` (one merge commit, so the change can be reverted as a whole).
+  4. After the merge: `pytest tests/gate11 tests/gate10 tests/gate3 -m "not slow"` and `pytest tests/gate11 -m slow`.
+  5. Push `v2-feat/shape-embedding`; delete `v2-feat/eigen-select`. `v2-dev` and `main` are not touched.
+  Not a condition: the pre-training run. The option is off by default; if the run shows no gain, the option and the recipe line are removed.

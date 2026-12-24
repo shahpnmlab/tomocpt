@@ -78,5 +78,9 @@ class NetworkConfig:
         module_path = model_type.module_path
         module = importlib.import_module(module_path)
         target_cls = getattr(module, model_name)
+        if model_name == "SwinUNETR":  # the plain MONAI class
+            if ModelType.SwinUNETR.get_kwargs(self).get("decoder2_upsampling", "transposed") != "transposed":
+                raise NotImplementedError("decoder2_upsampling=interpolate needs MySwinUNETR (require_labels=True)")
+            config_kwargs.pop("decoder2_upsampling", None)
         config_kwargs.update(kwargs)
         return model_name, target_cls(**config_kwargs)

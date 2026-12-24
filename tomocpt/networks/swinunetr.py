@@ -42,9 +42,27 @@ def _get_model_parameters_for_optimizer(self, different_lrs):
 
 SwinUNETR._get_model_parameters_for_optimizer = _get_model_parameters_for_optimizer
 
+class InterpolateUpsample(torch.nn.Module):
+    """1x1x1 convolution, then trilinear interpolation by 2 (no weight depends on the output position, so no
+    checkerboard). The convolution comes first because it is linear and cheaper on the small grid."""
+
+    def __init__(self, in_channels: int, out_channels: int):
+        super().__init__()
+        self.proj = torch.nn.Conv3d(in_channels, out_channels, kernel_size=1, bias=False)
+
+    def forward(self, x):
+        return torch.nn.functional.interpolate(self.proj(x), scale_factor=2, mode="trilinear", align_corners=False)
+
+
 class MySwinUNETR(SwinUNETR):
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, decoder2_upsampling: str = "transposed", **kwargs):
         super().__init__(*args, **kwargs)
+        kind = getattr(decoder2_upsampling, "value", decoder2_upsampling)
+        if kind == "interpolate":
+            old = self.decoder2.transp_conv.conv
+            self.decoder2.transp_conv = InterpolateUpsample(old.in_channels, old.out_channels)
+        elif kind != "transposed":
+            raise ValueError(f"decoder2_upsampling must be 'transposed' or 'interpolate', not {kind!r}")
         # Gate 8b.4: fused window attention (same parameters; checkpoints unchanged)
         from tomocpt.networks.attention import swap_window_attention
 
