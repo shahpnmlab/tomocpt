@@ -484,6 +484,37 @@ widened to `feature_size` 48 (73 M parameters, 41 M at 36). Both changes in one 
 - Validation kNN on training species still rises at epoch 20 (0.367); held-out levels off near 0.35.
 - This run is the new baseline.
 
+### 5.9 Selecting embedding directions (24 Dec 2026, `benchmarks/embed_select.py`, `benchmarks/out/embed_select_20261224/`)
+
+Evaluation only, on the 5.8 checkpoint: keep m eigen-directions of the centred embedding (covariance of the reference runs),
+renormalise, pick by cosine. m from {4, 8, 16, 32, all} by the calibration runs' macro F1 (DS-10490: training species only).
+`diversity` is the score of Uddin et al. (CVPR 2026) alone, not their merging procedure; `repeat_scale` = repeatability under an
+extra missing wedge and noise x share of the map's power at particle scale; `whiten` keeps every direction, scaled by
+1 / sqrt(eigenvalue + 0.1 x mean eigenvalue). The baseline of 5.8 was reproduced exactly on both datasets first.
+
+| `head_c`, k = 20 | CZII F1 / F4 | CZII F1 - all [95 %] | CZII background share | tomograms better | DS-10490 held-out F1 | training F1 | 5-NN CZII; held-out / training |
+|---|---|---|---|---|---|---|---|
+| all | 0.242 / 0.410 | | 0.594 | | 0.138 | 0.153 | 0.798; 0.351 / 0.378 |
+| variance, random (5 orders), diversity | 0.242 / 0.410 | 0.000 | 0.594 | 0 of 7 | 0.138 | 0.153 | 0.798; 0.351 / 0.378 |
+| repeat_scale | 0.240 / 0.387 | -0.002 [-0.047, +0.047] | 0.569 | 2 of 7 | 0.138 | 0.153 | 0.788; 0.351 / 0.378 |
+| **whiten** | **0.286 / 0.456** | **+0.044 [+0.001, +0.092]** | 0.551 | 7 of 7 | 0.140 | 0.157 | 0.817; 0.339 / 0.373 |
+
+`dec2_c`: whiten 0.292 against 0.238 on CZII (+0.054 [+0.007, +0.112], 7 of 7) and 0.142 against 0.133 on DS-10490 held-out species
+(+0.008 [+0.004, +0.013]); repeat_scale +0.006 [-0.009, +0.023] and 0.000.
+
+- **`repeat_scale` fails the rule** fixed before the run (CZII F1 at least +0.03, better on 5 of 7 tomograms, above `whiten`). Dropping
+  directions does not help with any ranking: the calibration runs nearly always keep all of them, and no m beats `all` by more
+  than 0.003 on the test runs (diagnostic). The diversity score is dropped as well.
+- **`whiten`, the simpler method, is recommended for reference picking.** It meets every number of the rule set for `repeat_scale`. The
+  size of the gain is uncertain: 6 species, 7 tomograms, interval nearly touching 0. On DS-10490 it changes little.
+- Why it may help: the first direction is a voxel checkerboard, a decoder artefact with 45 % (CZII) and 38 % (DS-10490, 6.8 A) of the variance
+  and a repeatability of 1.00. Repeatability alone does not reject it; the particle-scale share (0.00-0.01) does.
+- Exploratory, one tomogram (TS_6_6, chosen after looking at the picture): direction 16 (1 % of the variance) separates the
+  labelled centres of all six species from random background (mean AUC 0.90, best of 128). It also responds to membranes.
+- Method notes: the training wedge has one fixed angle (45 degrees), so the two degraded copies draw wedge blend and noise per 64^3 patch
+  as in training; the noise, off in training, uses its configured range (std up to 0.1). The median reference is taken before the
+  projection, because a median depends on the axes. Diversity tiles are 32 x 32 map voxels.
+
 ## 6. Code plan
 
 | Area | Change |
