@@ -26,6 +26,9 @@ Usage (from the repository root)::
 
 ``--heldout <json>`` (``{"heldout": [class numbers]}``) adds the means over held-out and over training species.
 
+``--select variance,random,diversity,repeat_scale,whiten`` also picks with a part of the embedding directions
+(``benchmarks/embed_select.py``) and writes ``select_<feature>.json`` / ``.md``.
+
 Output: ``<out>/report.json`` and ``report.md``.
 """
 
@@ -283,6 +286,7 @@ class Probe:
         self.device, self.seed, self.ks, self.draws, self.cap = device, seed, list(ks), draws, per_run_cap
         self.cache: Dict[str, List[LevelMap]] = {}
         self.centres: Dict[str, Dict[str, Dict[int, np.ndarray]]] = {}  # feature -> run -> species -> [n, E]
+        self.degraded: Dict = {}  # only with --select repeat_scale: run -> copy -> level -> maps
 
     def embed(self, arm: str, emb, names: Sequence[str]) -> None:
         self.cache, self.centres = {}, {}
@@ -325,26 +329,32 @@ class Probe:
         have = next(iter(self.cache.values()))[0].maps
         return [f for f in FEATURES if f.split("_")[0] in have and not (f == "head_c" and len(have) == 1)]
 
+    def queries(self, feat: str, refs: Sequence[str], si: int):
+        """``(per level [((species, k, draw), reference embedding)], per level mean or None)`` of split ``si``."""
+        base, centred = feat.split("_")[0], feat.endswith("_c")
+        rng = np.random.default_rng([self.seed, 1000 + si])
+        means = [self._mean_embedding(base, li, refs) if centred else None for li in range(len(self.levels))]
+        queries: List[List[Tuple[Tuple[int, int, int], torch.Tensor]]] = [[] for _ in self.levels]
+        for s in self.species:
+            li = self.level_of[s.number]
+            pool = [self.centres[base][r][s.number] for r in refs if s.number in self.centres[base].get(r, {})]
+            pool = np.concatenate(pool) if pool else np.zeros((0, 1), np.float32)
+            for k in self.ks:
+                if len(pool) < k:
+                    continue
+                for d in range(self.draws):
+                    e = torch.from_numpy(pool[rng.choice(len(pool), k, replace=False)]).to(self.device).float()
+                    if centred:
+                        e = F.normalize(e - means[li], dim=1)
+                    queries[li].append(((s.number, k, d), F.normalize(e.median(dim=0).values, dim=0)))
+        return queries, means
+
     def picking(self, feat: str, splits: Sequence[Tuple[Sequence[str], Sequence[str], Sequence[str]]]) -> Dict:
         """Pooled test scores per species and k over ``(reference, calibration, test)`` splits."""
-        base, centred = feat.split("_")[0], feat.endswith("_c")
+        base = feat.split("_")[0]
         test: Dict = {}   # (species, k, draw) -> list over runs of (score, tp, kept at f1 thr, kept at f4 thr)
         for si, (refs, cal, tests) in enumerate(splits):
-            rng = np.random.default_rng([self.seed, 1000 + si])
-            means = [self._mean_embedding(base, li, refs) if centred else None for li in range(len(self.levels))]
-            queries: List[List[Tuple[Tuple[int, int, int], torch.Tensor]]] = [[] for _ in self.levels]
-            for s in self.species:
-                li = self.level_of[s.number]
-                pool = [self.centres[base][r][s.number] for r in refs if s.number in self.centres[base].get(r, {})]
-                pool = np.concatenate(pool) if pool else np.zeros((0, 1), np.float32)
-                for k in self.ks:
-                    if len(pool) < k:
-                        continue
-                    for d in range(self.draws):
-                        e = torch.from_numpy(pool[rng.choice(len(pool), k, replace=False)]).to(self.device).float()
-                        if centred:
-                            e = F.normalize(e - means[li], dim=1)
-                        queries[li].append(((s.number, k, d), F.normalize(e.median(dim=0).values, dim=0)))
+            queries, means = self.queries(feat, refs, si)
             found: Dict = {}
             for name in list(cal) + list(tests):
                 t0 = time.time()
@@ -505,7 +515,9 @@ class Probe:
     # E2: species organisation at the true centres, within one level
     # ----------------------------------------------------------------------------------
 
-    def organisation(self, feat: str, folds: Sequence[Tuple[Sequence[str], Sequence[str]]], cap: int = 50) -> Dict:
+    def organisation(self, feat: str, folds: Sequence[Tuple[Sequence[str], Sequence[str]]], cap: int = 50,
+                     transform=None, knn_only: bool = False) -> Dict:
+        """``transform(fold, level, embeddings)`` is applied after centring; ``knn_only`` skips the other measures."""
         from sklearn.cluster import KMeans
         from sklearn.linear_model import LogisticRegression
         from sklearn.metrics import adjusted_mutual_info_score
@@ -517,7 +529,7 @@ class Probe:
             nums = [s.number for s in self.species if self.level_of[s.number] == li]
             hits = {"knn": {}, "linear": {}}
             amis, ranks, coss = [], [], []
-            for train, test in folds:
+            for fi, (train, test) in enumerate(folds):
                 def gather(names):
                     xs, ys = [], []
                     for c in nums:
@@ -540,8 +552,14 @@ class Probe:
                     mu = self._mean_embedding(base, li, train).cpu().numpy()
                     xa, xb = (x - mu for x in (xa, xb))
                     xa, xb = (x / np.linalg.norm(x, axis=1, keepdims=True) for x in (xa, xb))
+                if transform is not None:
+                    xa, xb = transform(fi, li, xa), transform(fi, li, xb)
                 nn = np.argsort(-(xb @ xa.T), axis=1)[:, :5]
                 knn = np.array([np.bincount(ya[r]).argmax() for r in nn])
+                if knn_only:
+                    for c in np.unique(yb):
+                        hits["knn"].setdefault(int(c), []).extend((knn[yb == c] == c).tolist())
+                    continue
                 sd = xa.std(0) + 1e-6
                 lin = LogisticRegression(max_iter=2000, C=1.0).fit(xa / sd, ya).predict(xb / sd)
                 for tag, pr in (("knn", knn), ("linear", lin)):
@@ -554,6 +572,10 @@ class Probe:
                 ranks.append(float(np.exp(-(ev[ev > 0] * np.log(ev[ev > 0])).sum())))
                 g = xb @ xb.T
                 coss.append(float((g.sum() - np.trace(g)) / (len(g) * (len(g) - 1))))
+            if knn_only:
+                if hits["knn"]:
+                    levels.append({"knn5_per_species": {c: float(np.mean(v)) for c, v in hits["knn"].items()}})
+                continue
             if not amis:
                 continue
             acc = {t: {c: float(np.mean(v)) for c, v in h.items()} for t, h in hits.items()}
@@ -688,7 +710,16 @@ def main(argv=None) -> None:
                    help="also pick in two steps (objectness peaks, then the nearest reference); shape-embedding checkpoints")
     p.add_argument("--two_step_k", type=int, default=20)
     p.add_argument("--features", default=None, help="comma-separated subset of " + ",".join(FEATURES))
+    p.add_argument("--select", default=None,
+                   help="also pick with selected directions of the centred features: comma-separated arms of embed_select.py")
     args = p.parse_args(argv)
+    select = [a.strip() for a in (args.select or "").split(",") if a.strip()]
+    if select:
+        from benchmarks import embed_select
+        if set(select) - set(embed_select.ARMS):
+            p.error(f"--select takes {', '.join(embed_select.ARMS)}")
+        if embed_select.K not in [int(k) for k in args.ks.split(",")]:
+            p.error(f"--select needs {embed_select.K} in --ks")
     ds = args.dataset == "ds10490"
     args.tomo_dir = args.tomo_dir or REPO / ("data/filaments/10490/tomograms_denoised" if ds else "data/czii/tomograms")
     args.star = args.star or REPO / ("benchmarks/out/softmax_scope_20261115/boss_all_300runs.star" if ds
@@ -717,6 +748,9 @@ def main(argv=None) -> None:
                                                           objectness=args.two_step)
         probe = Probe(species, runs, levels, device, args.seed, ks, args.draws)
         probe.embed(arm, emb, list(runs))
+        if "repeat_scale" in select and arm == "model":
+            refs = [r for r in runs if any(r in s[0] for s in splits)]
+            probe.degraded = embed_select.embed_degraded(probe, emb, raw.train.augmentation, refs)
         del emb
         torch.cuda.empty_cache()
         res = {}
@@ -729,6 +763,8 @@ def main(argv=None) -> None:
                     knn = [v for lv in org["levels"] for c, v in lv["knn5_per_species"].items() if c in only]
                     res[feat][tag] = {**summarise(pick, ks, only), "knn5": float(np.mean(knn)) if knn else float("nan")}
             _log(f"{arm}/{feat}: {json.dumps(res[feat]['picking_summary'])}")
+            if select and arm == "model" and feat.endswith("_c"):
+                embed_select.run_selection(probe, feat, splits, folds, select, args.dataset, held, out)
             if args.two_step and next(iter(probe.cache.values()))[0].peaks is not None:
                 ts = probe.two_step(feat, splits, k=args.two_step_k)
                 res[feat]["two_step"] = ts
