@@ -507,8 +507,17 @@ extra missing wedge and noise x share of the map's power at particle scale; `whi
   than 0.003 on the test runs (diagnostic). The diversity score is dropped as well.
 - **`whiten`, the simpler method, is recommended for reference picking.** It meets every number of the rule set for `repeat_scale`. The
   size of the gain is uncertain: 6 species, 7 tomograms, interval nearly touching 0. On DS-10490 it changes little.
-- Why it may help: the first direction is a voxel checkerboard, a decoder artefact with 45 % (CZII) and 38 % (DS-10490, 6.8 A) of the variance
-  and a repeatability of 1.00. Repeatability alone does not reject it; the particle-scale share (0.00-0.01) does.
+- The first direction is a voxel checkerboard, a decoder artefact with 45 % (CZII) and 38 % (DS-10490, 6.8 A) of the variance and a
+  repeatability of 1.00. It explains only part of the whitening gain. Follow-up on CZII (`embed_select_20261224/three_way/`, same
+  splits and draws, nothing tuned), F1 for `head_c` / `dec2_c`:
+
+  | all | without the first direction | mean per position of the 2x2x2 map cell | whiten | per-position mean + whiten |
+  |---|---|---|---|---|
+  | 0.242 / 0.238 | 0.270 / 0.261 | 0.239 / 0.236 | 0.286 / 0.292 | 0.301 / 0.297 |
+
+  Removing the direction gives about half the gain and is below `whiten` on both features (intervals exclude 0), so whitening stays a
+  post-processing step and the result does not justify a retraining. The per-position mean alone gives nothing; before whitening it adds
+  +0.015 [+0.001, +0.031] / +0.004 [-0.017, +0.023], inconclusive.
 - Exploratory, one tomogram (TS_6_6, chosen after looking at the picture): direction 16 (1 % of the variance) separates the
   labelled centres of all six species from random background (mean AUC 0.90, best of 128). It also responds to membranes.
 - Method notes: the training wedge has one fixed angle (45 degrees), so the two degraded copies draw wedge blend and noise per 64^3 patch
